@@ -165,7 +165,7 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 
 ## 8. WebviewPanel 与消息协议
 
-- 每 Assist 连接一个 Panel；CSP nonce + 内联样式；文案宿主侧 `l10n.t` 定值后注入模板（webview 无 l10n 运行时——对齐 ConsoleView 先例）；
+- 每 Assist 连接一个 Panel；页面三件套为独立静态文件（`webview/assist.css`、`assist.js`、`assist.body.html`），`buildHtml()` 运行时读取组装——CSP nonce + 内联样式机制不变；文案宿主侧 `l10n.t` 定值后经 JSON 岛（`window.__ASSIST__`）下发、`data-l` 元素由页脚本启动填充（webview 无 l10n 运行时——对齐 ConsoleView 先例）；
 - 宿主 → 页：
 
 | 消息 | 负载 | 时机 |
@@ -203,7 +203,7 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 | 层 | 用例面 |
 |---|---|
 | 单测（纯逻辑，零桩） | AssistBuffer：push / drain / seq 单调 / 上限截断与缺口计数 / 双向 dir；发送侧纯函数：行尾符应用矩阵、字面转义解释、HEX 解析（大小写与空白容忍、奇数半字节与非法字符拒绝） |
-| 单测（vscode 模块桩） | DataRecorder：行格式、RX 广播与 TX 直调、懒建文件、空 chunk 跳过、按大小分割、写盘失败语义；页脚本语法守卫：真实下发的页脚本可解析 |
+| 单测（vscode 模块桩） | DataRecorder：行格式、RX 广播与 TX 直调、懒建文件、空 chunk 跳过、按大小分割、写盘失败语义；页脚本守卫（直读 webview/assist.js 可解析、无插值残留）与 data-l 完整性守卫（data-l 键 ⊆ 宿主 L 表） |
 | 集成 | `connect(mode='assist')` 生命周期与默认 mode 兼容、重连新缓冲、`.dat` 落盘、桥客户端字节入面板与记录、槽单发与槽循环、顺序发送（快照轮发 / 循环回首 / 幂等拒绝 / 空槽跳过）、文件一次性原发与逐行循环播放、逐行暂停继续与停止复位、记录开关消息经页面消息入口生效 |
 
 面板 UI 交互（按钮 / 滚动 / 布局）归人工验证；用例清单与计数登记 [../Test/开发测试体系.md](../Test/开发测试体系.md) §4 与 §6.10。

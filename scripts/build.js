@@ -31,7 +31,11 @@ try {
   process.exit(code);
 }
 
-// 3. 测试构建：产物级注入开关值（源码不变）。替换后断言恰好命中 1 处——
+// 3. webview 静态资产（SerialPortAssist 页面三件套）：tsc 只发射 JS，模板外置的
+//    css/js/html 在此补拷进产物树同相对路径（缺失时页面空白——失败即中止交换）。
+require('./copy-webview')(tmpDir);
+
+// 4. 测试构建：产物级注入开关值（源码不变）。替换后断言恰好命中 1 处——
 // tsc 发射格式变化时在此响亮失败，而非让开关静默失效（错形态产物可能带进发布包）。
 if (virtualHal) {
   const target = path.join(tmpDir, 'hal', 'halSelection.js');
@@ -43,7 +47,7 @@ if (virtualHal) {
   fs.writeFileSync(target, `${parts[0]}exports.USE_VIRTUAL_HAL = true;${parts[1]}`, 'utf8');
 }
 
-// 4. 写构建指纹（调试控制台首行输出，用于核对宿主加载的版本与形态）。
+// 5. 写构建指纹（调试控制台首行输出，用于核对宿主加载的版本与形态）。
 let commit = 'unknown';
 try {
   commit = execSync('git rev-parse --short HEAD', { cwd: root }).toString().trim();
@@ -57,7 +61,7 @@ fs.writeFileSync(
   'utf8'
 );
 
-// 5. 原子交换：删旧完整版 + rename（毫秒级窗口）。
+// 6. 原子交换：删旧完整版 + rename（毫秒级窗口）。
 fs.rmSync(distDir, { recursive: true, force: true });
 fs.renameSync(tmpDir, distDir);
 console.log(`[build] dist updated ${builtAt} @ ${commit} (virtualHal: ${virtualHal})`);

@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.6.16]
+
+### Improved
+- The serial port assist panel page is restructured into standalone static resource files (assist.css / assist.js / assist.body.html, copied into the package by the build chain); the page script logic and rendering are unchanged, and the HTML / CSS / JS can now be edited as plain frontend files without TypeScript template literal escaping constraints
+
 ## [1.6.15]
 
 ### Changed

@@ -1,0 +1,67 @@
+<div id="banner"></div>
+<div id="toolbar">
+  <span id="status"></span>
+  <span class="muted" data-l="displayMode"></span>
+  <select id="displayMode">
+    <option value="mixed" data-l="modeMixed"></option>
+    <option value="hex" data-l="modeHex"></option>
+    <option value="ascii" data-l="modeAscii"></option>
+  </select>
+  <button id="btnPause" data-l="pauseScroll"></button>
+  <button id="btnClear" data-l="clear"></button>
+  <button id="btnRecord" data-l="startRecording"></button>
+  <button id="btnBridge" data-l="startBridge"></button>
+  <label class="slotHex muted"><input type="checkbox" id="tsToggle" checked><span data-l="timestamp"></span></label>
+  <span id="truncatedNotice" class="muted"></span>
+</div>
+<div id="layout">
+  <div id="leftCol">
+    <div id="data" class="block"><div class="muted" data-l="empty"></div></div>
+    <div id="splitter"></div>
+    <div id="sendbar" class="block">
+      <select id="sendHistory"></select>
+      <select id="sendMode">
+        <option value="text" data-l="sendModeText"></option>
+        <option value="hex" data-l="sendModeHex"></option>
+      </select>
+      <textarea id="sendInput" rows="1"></textarea>
+      <span class="muted" data-l="lineEnding"></span>
+      <select id="lineEnding">
+        <option value="cr" selected data-l="endingCR"></option>
+        <option value="lf" data-l="endingLF"></option>
+        <option value="crlf" data-l="endingCRLF"></option>
+        <option value="none" data-l="endingNone"></option>
+      </select>
+      <span class="muted" data-l="sendKey"></span>
+      <select id="sendKey">
+        <option value="enter" selected>Enter</option>
+        <option value="shiftEnter">Shift+Enter</option>
+      </select>
+      <button id="btnSend" data-l="send"></button>
+      <span id="sendError"></span>
+    </div>
+  </div>
+  <div id="ctrlPanel" class="block">
+    <div class="panelTitle" data-l="sendControl"></div>
+    <div class="sectionTitle" data-l="fileSend"></div>
+    <div class="row">
+      <button id="btnPickFile" data-l="pickFile"></button>
+      <span id="fileName" class="muted"></span>
+    </div>
+    <div class="row fileActions">
+      <button id="btnFileOnce" data-l="sendFile"></button>
+      <button id="btnFileLines" data-l="sendLines"></button>
+      <button id="btnFileStop" data-l="stopLines"></button>
+    </div>
+    <div class="row fileOptions">
+      <label class="slotHex muted"><input type="checkbox" id="fileLoop"><span data-l="loop"></span></label>
+      <span class="intervalField"><span class="muted" data-l="interval"></span><input type="number" id="intervalMs" value="1000" min="20" step="100"></span>
+    </div>
+    <div id="fileProgress" class="muted"></div>
+    <div id="slots"></div>
+    <div class="row">
+      <label class="slotHex muted"><input type="checkbox" id="seqLoop"><span data-l="loop"></span></label>
+      <button id="btnSeq" data-l="seqSend"></button>
+    </div>
+  </div>
+</div>

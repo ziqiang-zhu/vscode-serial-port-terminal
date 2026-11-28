@@ -2,6 +2,11 @@
 
 > 🇬🇧 [English](CHANGELOG.en.md)
 
+## [1.6.16]
+
+### 优化
+- 串口助手面板页面重构为独立静态资源文件（assist.css / assist.js / assist.body.html，经构建链复制随包分发），页脚本运行逻辑与显示效果不变；开发期 HTML / CSS / JS 按普通前端文件直接编辑，不再受 TypeScript 模板字面量转义约束
+
 ## [1.6.15]
 
 ### 变更
