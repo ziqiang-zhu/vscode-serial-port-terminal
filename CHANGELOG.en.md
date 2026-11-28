@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.6.14]
+
+### Added
+- The serial port assist echo area gains a timestamp toggle: a new "Timestamp" checkbox in the toolbar hides the timestamp column of the echo rows when unchecked, on by default, and still available after disconnect; the toggle only changes the display state, saved data is unaffected, and the data record files keep recording timestamps in their fixed format
+
 ## [1.6.13]
 
 ### Added

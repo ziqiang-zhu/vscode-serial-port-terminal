@@ -10,7 +10,7 @@ export type AssistDirection = 'rx' | 'tx';
 export interface AssistEntry {
   /** 全局单调递增序号（跨 rx/tx 连续），批刷去重与前端排序的唯一依据 */
   readonly seq: number;
-  /** 入缓冲时刻 Date.now()（ms）——DataRecorder 与页内时间列共用同一时刻 */
+  /** 入缓冲时刻 Date.now()（ms）——页内时间列的取值来源；DataRecorder 的落盘时间为写入时刻独立生成（不读 entry） */
   readonly ts: number;
   readonly dir: AssistDirection;
   readonly bytes: Buffer;

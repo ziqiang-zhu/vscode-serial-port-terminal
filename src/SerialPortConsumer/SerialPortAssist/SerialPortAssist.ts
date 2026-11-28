@@ -881,6 +881,7 @@ export class SerialPortAssist extends SerialPortConsumer {
       modeHex: vscode.l10n.t('HEX'),
       modeAscii: vscode.l10n.t('ASCII'),
       modeMixed: vscode.l10n.t('Mixed'),
+      timestamp: vscode.l10n.t('Timestamp'),
       pauseScroll: vscode.l10n.t('Pause scroll'),
       resumeScroll: vscode.l10n.t('Resume scroll'),
       clear: vscode.l10n.t('Clear'),
@@ -945,6 +946,8 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
 #data { flex: 1; overflow-y: auto; margin: 0; padding: 6px 10px; font-family: var(--vscode-editor-font-family); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; min-height: 60px; container-type: inline-size; }
 #data .row:hover { background: var(--vscode-list-hoverBackground); }
 .row .ts { color: var(--vscode-descriptionForeground); margin-right: 8px; }
+#data.noTs .ts { display: none; }
+#data.noTs .row.dual { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); }
 .row .dir { font-weight: 600; margin-right: 8px; }
 .row.rx .dir { color: var(--vscode-charts-green); }
 .row.tx .dir { color: var(--vscode-charts-orange); }
@@ -959,6 +962,8 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
   .row.dual { grid-template-columns: auto auto minmax(0, 1fr); }
   .row.dual .cellHex { border-right: none; padding-right: 0; }
   .row.dual .cellText { grid-column: 3; grid-row: 2; padding-left: 0; }
+  #data.noTs .row.dual { grid-template-columns: auto minmax(0, 1fr); }
+  #data.noTs .row.dual .cellText { grid-column: 2; }
 }
 #splitter { flex: none; height: 5px; margin: 2px 0; cursor: row-resize; border-radius: 2px; }
 #splitter:hover, #splitter.dragging { background: var(--vscode-focusBorder); }
@@ -998,6 +1003,7 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
   <button id="btnClear">${L.clear}</button>
   <button id="btnRecord">${L.startRecording}</button>
   <button id="btnBridge">${L.startBridge}</button>
+  <label class="slotHex muted"><input type="checkbox" id="tsToggle" checked>${L.timestamp}</label>
   <span id="truncatedNotice" class="muted"></span>
 </div>
 <div id="layout">
@@ -1283,6 +1289,11 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
     mode = ev.target.value;
     refreshRows();
     if (!paused) { dataEl.scrollTop = dataEl.scrollHeight; }
+  });
+  // 时间戳列开关（页内会话态，默认显示）：CSS 隐藏 .ts 列并修正混合模式双栏列映射，
+  // 不重建 DOM；断开态保持可用（对齐显示模式等回看控件先例）。
+  document.getElementById('tsToggle').addEventListener('change', (ev) => {
+    dataEl.classList.toggle('noTs', !ev.target.checked);
   });
   document.getElementById('btnPause').addEventListener('click', (ev) => {
     paused = !paused;
