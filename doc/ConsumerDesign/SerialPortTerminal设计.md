@@ -5,7 +5,7 @@
 
 ## 1. 定位
 
-SerialPortTerminal 是默认 Consumer，提供基础的终端交互能力：**连接成功后启动一块 VS Code 终端面板**，串口数据实时显示其中，用户在终端内键入、回车发送。它是连接建立后第一个注册的 Consumer。此外，它托管 SerialPortLogRecorder（日志记录）与 SerialPortAgentBridge（串口↔TCP 桥）两个依附型 Consumer 的生命周期。
+SerialPortTerminal 是连接模式 `terminal`（缺省）下的默认 Consumer，提供基础的终端交互能力：**连接成功后启动一块 VS Code 终端面板**，串口数据实时显示其中，用户在终端内键入、回车发送。它是连接建立后第一个注册的 Consumer（主 Consumer 按连接模式选型，`assist` 模式挂 SerialPortAssist，见 [SerialPortAssist设计.md](SerialPortAssist设计.md) §3）。此外，它托管 SerialPortLogRecorder（日志记录）与 SerialPortAgentBridge（串口↔TCP 桥）两个依附型 Consumer 的生命周期。
 
 终端基于 VS Code 的 `Pseudoterminal` 接口实现：扩展充当伪终端，将串口数据写入终端面板，将用户输入转发到串口。
 
@@ -64,6 +64,7 @@ SerialPortTerminal 托管 SerialPortAgentBridge 的生命周期，详见 [Serial
 - 终端面板标题栏提供「开启 / 停止 Agent Bridge」按钮（`view/title` + `when: view == terminal`，图标 `$(broadcast)` / `$(record)`，context key 驱动显隐）；
 - 命令 `serialPortAgentBridge.start / stop` 经 `activeTerminal` 定位到本 Terminal 实例，调用 `startBridge() / stopBridge()`；
 - `startBridge()` 读取 `agentBridge.ports` 配置（QuickPick 选端口，单值跳过）、创建 AgentBridge 并经 `host.addConsumer` 注册、回显 `host:port`；选端口窗口带重入守卫（`bridgeStarting`，QuickPick 挂起期间二次调用静默返回，防双桥竞态；listen 窗口由 `agentBridge` 置位后的空守卫拦截）；listen 挂起被取消（启动期间点了停止 / 断开收尾，`AgentBridgeCancelledError`）时静默返回——清理已由取消方完成；其余失败回滚注册并提示；`stopBridge()` 注销并销毁；断开时随 Connection 自动收尾。
+- 状态栏提供全局的 `(record) AgentBridge <host:port>` 指示，**跟随最近交互面**：①活动串口终端的桥优先；②否则最近可见的串口助手面板的桥；③都没有则隐藏。权威描述见 [SerialPortAssist设计.md](SerialPortAssist设计.md) §7。
 
 ## 4. 生命周期
 

@@ -18,7 +18,7 @@
 
 ## 3. 主 Consumer 语义（本设计确立）
 
-- **主 Consumer 由连接模式决定**：`connect(device, config?, label?, mode)` 的 `mode` ∈ `'terminal' | 'assist'`（缺省 `'terminal'`，全部既有调用方零改动），Service 经工厂 `(mode) => SerialPortConsumer` 创建主 Consumer；主 Consumer 仍在构造 Connection 时注入（首 Consumer 先于句柄订阅，onOpen 横幅可达——既有时序不变）；
+- **主 Consumer 由连接模式决定**：`connect(device, config?, label?, mode?)` 的 `mode` ∈ `'terminal' | 'assist'`（缺省 `'terminal'`，全部既有调用方零改动），Service 经工厂 `(mode) => SerialPortConsumer` 创建主 Consumer；主 Consumer 仍在构造 Connection 时注入（首 Consumer 先于句柄订阅，onOpen 横幅可达——既有时序不变）；
 - **互斥**：每设备单连接 + `status 非 disconnected 拒绝`守卫天然保证；切换模式 = 断开 → 以另一模式重连（无热切换——会话迁移语义成本不成立）；
 - **依附型挂主**：DataRecorder / AgentBridge 由 Assist 经 `host.addConsumer` 注册并托管，与 LogRecorder / AgentBridge 挂 Terminal 同构；
 - **减为零规则不变**：主 Consumer 随断开销毁即关闭串口；

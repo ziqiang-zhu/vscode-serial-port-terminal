@@ -59,10 +59,10 @@ export abstract class SerialPortConsumer {
 ```
 Service.connect 成功
     → 构造 Connection
-    → Service 经工厂注册默认 Consumer（SerialPortTerminal）
-        → Connection.addConsumer(terminal)
-        → terminal.attach(host)
-    → 数据到达 → terminal.onData(data)
+    → Service 经工厂按连接模式注册默认 Consumer（terminal → SerialPortTerminal；assist → SerialPortAssist）
+        → Connection.addConsumer(主 Consumer)
+        → 主 Consumer.attach(host)
+    → 数据到达 → 主 Consumer.onData(data)
 断开 / 拔除 / 扩展停用
     → Connection 销毁前逐个调用 consumer.onClosed()
     → Consumer 按自身类型处理关闭（保留视图并提示 / 直接销毁）
@@ -73,7 +73,7 @@ Service.connect 成功
 | `addConsumer(consumer)` | 注册并 attach；同 id 重复注册时先对旧实例执行 `onClosed` |
 | `removeConsumer(id)` | 注销指定 Consumer，由其托管的主 Consumer 调用 |
 | Consumer 减为零 | Connection 通知 Service → 关闭串口并销毁 Connection（等同于一次断开） |
-| 默认 Consumer | SerialPortTerminal，由 Service 在 connect 成功后经工厂注册；其移除同样适用"减为零"规则 |
+| 默认 Consumer | 按连接模式选型：terminal（缺省）→ SerialPortTerminal；assist → SerialPortAssist（见 [SerialPortAssist设计.md](SerialPortAssist设计.md) §3）；由 Service 在 connect 成功后经工厂注册；其移除同样适用"减为零"规则 |
 | 依附型 Consumer | 由主 Consumer 经 `host.addConsumer` 注册，生命周期完全由主 Consumer 托管：主 Consumer 关闭或连接断开时随之收尾，依附型 Consumer 不存在独立于主 Consumer 的后台生命周期（如 SerialPortLogRecorder 由 SerialPortTerminal 创建与管理，见 SerialPortLogRecorder设计.md） |
 
 ### 4.1 关闭行为约定

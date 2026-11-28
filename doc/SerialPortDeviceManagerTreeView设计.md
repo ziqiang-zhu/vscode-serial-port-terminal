@@ -55,6 +55,7 @@ classDiagram
 |---|---|---|
 | `view/title` | 扫描 | 常驻视图标题栏 |
 | `view/item/context`（inline 组） | 连接 | 悬停条目时行内显示，仅未连接状态可见 |
+| `view/item/context`（inline 组） | 助手连接 | 悬停条目时行内显示，仅未连接状态可见；命令 `serialPortDevice.connectAssist`，与连接同一套选择器流程、仅连接模式不同（见 [SerialPortAssist设计.md](ConsumerDesign/SerialPortAssist设计.md) §9） |
 | `view/item/context`（inline 组） | 断开连接 | 悬停条目时行内显示，仅已连接状态可见 |
 | `view/item/context`（普通组） | 添加快捷配置 | 设备右键菜单（连接 / 断开仅保留 inline 组行内按钮） |
 | `view/item/context`（普通组） | 重命名/删除 | 配置子节点右键菜单 |
@@ -77,6 +78,7 @@ connecting 态不匹配任何连接 / 断开按钮（用于禁用连接操作）
 |---|---|
 | `serialPortDeviceList.refresh` | `detector.scan()` |
 | `serialPortDevice.connect` | 选中该设备的配置子节点时直连该配置（跳过选择器）；否则弹参数选择器（手动配置参数 + 已存配置[上次使用置顶]）；连接成功后 `configStore.setLastUsedConfig` |
+| `serialPortDevice.connectAssist` | 与 `serialPortDevice.connect` 同一参数选择器流程，仅连接模式实参不同（`assist`） |
 | `serialPortDevice.disconnect` | `connectionService.disconnect(item.device)` |
 | `serialPortQuickConfig.add` | `configStore.add(identity, name, config)`（经两步向导收集输入） |
 | `serialPortQuickConfig.rename` | `configStore.rename(identity, id, name)` |
@@ -115,7 +117,7 @@ classDiagram
         +start() / stop()
     }
     class SerialPortConnectionService {
-        +connect(device)
+        +connect(device, mode?)
         +disconnect(device)
         +onDidChangeDeviceStatus
     }

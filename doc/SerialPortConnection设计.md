@@ -103,7 +103,7 @@ Service 每次状态写入后发布 `onDidChangeDeviceStatus`，TreeView 订阅�
 
 连接参数以**命名配置集合**形态存在，完整的配置域设计（数据模型、存储、CRUD、交互向导）见 [SerialPortQuickConfig设计.md](SerialPortQuickConfig设计.md)。本节只定义连接服务的契约：
 
-- `connect(device, config?, label?)`：连接参数由调用方随连接请求传入（UI 经参数选择器收集）；未传时使用默认值 115200-8-N-1；`label` 为可选的连接标签（随选择器配置名传入，用于终端标题）；
+- `connect(device, config?, label?, mode?)`：连接参数由调用方随连接请求传入（UI 经参数选择器收集）；未传时使用默认值 115200-8-N-1；`label` 为可选的连接标签（随选择器配置名传入，用于终端标题）；`mode` 为可选的连接模式（`'terminal' | 'assist'`，缺省 `'terminal'`），是默认 Consumer 的选型依据，见 §7 与 [SerialPortAssist设计.md](ConsumerDesign/SerialPortAssist设计.md) §3；
 - `getConnection(path)`：按设备路径查询当前 Connection（宏发送定位活动设备等场景使用）；
 - `getConnectionConfig(path)`：当前连接配置的只读查询，供视图高亮，见 [SerialPortQuickConfig设计.md](SerialPortQuickConfig设计.md) §6.3.1「当前连接高亮」；
 - Service 不查询配置存储：配置的选择与传递是视图层职责，扩展不做启动自动连接（避免连接非预期设备引发破坏性事件）；
@@ -124,14 +124,14 @@ Consumer 的通用规范见 [SerialPortConsumer设计.md](ConsumerDesign/SerialP
 - `removeConsumer(id)`：注销 Consumer，由其托管的主 Consumer 调用；
 - **减为零规则**：某设备的 Consumer 全部移除时，Connection 通知 Service，关闭串口并销毁 Connection，等同于一次断开。
 
-默认 Consumer：Service 在构造 Connection 时经工厂注入 SerialPortTerminal（先于句柄订阅挂载，onOpen 欢迎输出不丢失），见 [SerialPortTerminal设计.md](ConsumerDesign/SerialPortTerminal设计.md)。依附型 Consumer（如 SerialPortLogRecorder）由 SerialPortTerminal 经 `addConsumer` 注册并托管生命周期，见 [SerialPortLogRecorder设计.md](ConsumerDesign/SerialPortLogRecorder设计.md)。
+默认 Consumer：Service 在构造 Connection 时经工厂按连接模式注入（先于句柄订阅挂载，onOpen 欢迎输出不丢失）——`terminal`（缺省）注入 SerialPortTerminal，见 [SerialPortTerminal设计.md](ConsumerDesign/SerialPortTerminal设计.md)；`assist` 注入 SerialPortAssist，见 [SerialPortAssist设计.md](ConsumerDesign/SerialPortAssist设计.md) §4。依附型 Consumer（如 SerialPortLogRecorder）由主 Consumer 经 `addConsumer` 注册并托管生命周期，见 [SerialPortLogRecorder设计.md](ConsumerDesign/SerialPortLogRecorder设计.md)。
 
 ## 8. 组件结构
 
 ```mermaid
 classDiagram
     class SerialPortConnectionService {
-        +connect(device, config?, label?)
+        +connect(device, config?, label?, mode?)
         +disconnect(device)
         +getConnection(path)
         +getConnectionConfig(path)
