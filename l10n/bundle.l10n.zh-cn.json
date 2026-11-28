@@ -118,6 +118,8 @@
   "Select file": "选择文件",
   "Send file": "发送文件",
   "Send lines": "逐行发送",
+  "Send sequence": "顺序发送",
+  "Stop sequence": "停止发送",
   "Stop lines": "停止逐行",
   "Pause lines": "暂停逐行",
   "Resume lines": "继续逐行",

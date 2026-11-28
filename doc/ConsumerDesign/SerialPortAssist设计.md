@@ -49,6 +49,7 @@ class SerialPortAssist extends SerialPortConsumer {
 | 生命周期 | `attach` / `onData` / `onClosed` / `isVisible` / `devicePath` |
 | 数据记录 | `startDataRecording` / `stopDataRecording` / `isRecording` |
 | 发送槽 | `sendSlot` / `startSlotInterval` / `stopSlotInterval` / `isSlotIntervalActive` |
+| 顺序发送 | `startSeqSend` / `stopSeqSend` / `isSeqSendActive` |
 | 文件发送 | `pickSendFile` / `loadSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend` / `isFileSendActive` / `isFileSendPaused` / `getSendFileProgress` |
 | AgentBridge | `startBridge` / `stopBridge` / `isBridgeActive` / `getBridgeAddress` / `getBridgeReadonly` / `getBridgeClients` / `observeOutbound` |
 | 诊断 | `snapshotEntries`（集成断言读取缓冲快照） |
@@ -93,7 +94,7 @@ class SerialPortAssist extends SerialPortConsumer {
 | 文本模式 | UTF-8 编码；字面转义解释 `\r` `\n` `\t` `\\`（对齐 MacroSender 先例）；行尾符可选 无 / CR / LF / CRLF（**默认 CR**，对齐终端输入现状），页内会话态 |
 | HEX 模式 | 解析十六进制串（大小写不敏感、空白分隔）；奇数半字节拒绝并提示；**不加行尾符**（字节原文精确语义） |
 | 发送顺序 | 先 `dataRecorder.recordTx(bytes)`，后 `host.send(bytes)`——TX 时间戳即发送时刻 |
-| 发送历史 | 历史为页内会话态（点击回填）；循环发送由发送槽的循环开关与文件逐行发送承担，共用控制面板的发送间隔输入框 |
+| 发送历史 | 历史为页内会话态（点击回填）；循环发送由发送槽的循环开关、顺序发送与文件逐行发送承担，共用控制面板的发送间隔输入框 |
 | 发送键 | 可选 Enter / Shift+Enter（选中组合发送、另一组合插入换行）；Ctrl+Enter 恒发送。页内会话态 |
 | 错误提示 | HEX 输入非法时页内即时校验并标红（不与宿主往返）；宿主侧解析失败经 `sendError` 提示 |
 
@@ -105,11 +106,15 @@ class SerialPortAssist extends SerialPortConsumer {
 |---|---|
 | 槽内容 | 每槽一个输入框 + HEX 勾选，内容驻留页面（会话态，刷新即失） |
 | 单发 | 按槽构建字节立即发送，不改变槽内容 |
-| 循环 | 每槽独立的循环开关，按面板顶部间隔输入框的值循环该槽内容；同槽重复启动幂等拒绝 |
+| 循环 | 每槽独立的循环开关，启动时捕获槽内容快照、按面板顶部间隔输入框的值循环该槽内容；同槽重复启动幂等拒绝 |
 | 并发 | 多槽可同时循环，字节按各自定时器交错写入——如实呈现，不做排序或合并 |
 | 间隔 | 与文件逐行发送共用同一输入框，下限 20ms |
+| 顺序发送 | 槽区下方的二态按钮（顺序发送 ↔ 停止发送）：启动时捕获全部槽内容快照（含各槽 HEX 勾选与当时的行尾符），从 1 号槽起按槽序轮发非空槽；空槽跳过，全部为空拒绝启动，非空槽 HEX 非法时页内标红该槽并拒绝启动 |
+| 顺序循环 | 循环勾选（默认关）= 发完最后一个非空槽后回首非空槽继续；关闭 = 发完即停、按钮回位；无暂停——停止即复位，重放成本低 |
+| 顺序并发 | 与槽循环、文件逐行发送并行交织（发送源各自独立，如实呈现）；自身重复启动幂等拒绝；间隔下限 20ms 由宿主强制 |
+| 顺序快照 | 启动时快照：运行中修改槽内容或行尾符不影响进行中的顺序发送（与槽循环快照语义一致） |
 
-槽内容不进入发送历史；断开时全部循环停止、控件禁用、循环按钮文案复位。
+槽内容不进入发送历史；断开时全部循环与顺序发送停止、控件禁用、循环按钮与顺序发送按钮文案复位。
 
 ### 5.4 文件发送
 
@@ -128,7 +133,7 @@ class SerialPortAssist extends SerialPortConsumer {
 - 左右两块：左侧回显区与输入栏上下排列，中间为拖拽分隔条（只分配这两块的高度）；右侧控制面板固定 300px 宽；
 - 工具栏一行：连接状态、显示模式选择、暂停滚动、清屏、记录开关、AgentBridge 开关（次级配色），截断提示靠右；
 - 输入栏：发送历史下拉、文本 / HEX 模式选择、多行输入框、行尾符、发送键、发送按钮、HEX 错误提示；
-- 控制面板：「文件发送」块（选择文件与文件名、三个等宽操作按钮、循环勾选与间隔输入框同行、进度）与 8 个发送槽。
+- 控制面板：「文件发送」块（选择文件与文件名、三个等宽操作按钮、循环勾选与间隔输入框同行、进度）与 8 个发送槽，槽区下方为顺序发送行（循环勾选与二态按钮，间隔共用文件发送区的输入框）。
 
 ## 6. SerialPortDataRecorder（依附型 Consumer）
 
@@ -167,12 +172,12 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 |---|---|---|
 | `init` | `{path}` | 页 `ready` 时一次（页重载后同样适用） |
 | `append` | `{entries: [{seq, ts, dir, bytes}]}` | 100ms 批刷 |
-| `state` | `{connection, truncated, recording, file?, bridge: {active}}` | 状态变化（变更检测后才推送） |
+| `state` | `{connection, truncated, recording, file?, bridge: {active}, seq: {active}}` | 状态变化（变更检测后才推送） |
 
-`file` 为 `{name, total, index, active, paused}`，未装载文件时缺省。
+`file` 为 `{name, total, index, active, paused}`，未装载文件时缺省。`seq.active` 表示顺序发送是否运行中。
 
-- 页 → 宿主：`ready`（页就绪/重载握手，宿主回 `init` + 全量重放）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1）；
-- 断开后（`state.connection` 转入 `closed`）：页内横幅提示「已断开」，并禁用发送区、记录与桥开关、文件选择与三个操作按钮、间隔输入框、全部槽控件，槽循环按钮文案复位；面板保留可回看。
+- 页 → 宿主：`ready`（页就绪/重载握手，宿主回 `init` + 全量重放）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop` / `seqSend` / `seqStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1）；
+- 断开后（`state.connection` 转入 `closed`）：页内横幅提示「已断开」，并禁用发送区、记录与桥开关、文件选择与三个操作按钮、间隔输入框、全部槽控件与顺序发送控件，槽循环按钮与顺序发送按钮文案复位；面板保留可回看。
 
 ## 9. 树视图双连接入口
 
@@ -199,7 +204,7 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 |---|---|
 | 单测（纯逻辑，零桩） | AssistBuffer：push / drain / seq 单调 / 上限截断与缺口计数 / 双向 dir；发送侧纯函数：行尾符应用矩阵、字面转义解释、HEX 解析（大小写与空白容忍、奇数半字节与非法字符拒绝） |
 | 单测（vscode 模块桩） | DataRecorder：行格式、RX 广播与 TX 直调、懒建文件、空 chunk 跳过、按大小分割、写盘失败语义；页脚本语法守卫：真实下发的页脚本可解析 |
-| 集成 | `connect(mode='assist')` 生命周期与默认 mode 兼容、重连新缓冲、`.dat` 落盘、桥客户端字节入面板与记录、槽单发与槽循环、文件一次性原发与逐行循环播放、逐行暂停继续与停止复位、记录开关消息经页面消息入口生效 |
+| 集成 | `connect(mode='assist')` 生命周期与默认 mode 兼容、重连新缓冲、`.dat` 落盘、桥客户端字节入面板与记录、槽单发与槽循环、顺序发送（快照轮发 / 循环回首 / 幂等拒绝 / 空槽跳过）、文件一次性原发与逐行循环播放、逐行暂停继续与停止复位、记录开关消息经页面消息入口生效 |
 
 面板 UI 交互（按钮 / 滚动 / 布局）归人工验证；用例清单与计数登记 [../Test/开发测试体系.md](../Test/开发测试体系.md) §4 与 §6.10。
 
@@ -239,6 +244,7 @@ classDiagram
         +onClosed()
         +startDataRecording() / stopDataRecording()
         +sendSlot(i, opts) / startSlotInterval(i, opts) / stopSlotInterval(i)
+        +startSeqSend(slots, ms, loop) / stopSeqSend()
         +loadSendFile(path, ending) / startFileSend(ms, loop) / pauseFileSend() / resumeFileSend() / stopFileSend()
         +startBridge() / stopBridge()
         -panel: WebviewPanel

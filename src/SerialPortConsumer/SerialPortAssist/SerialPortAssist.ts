@@ -34,6 +34,7 @@ interface StateMessage {
   recording: boolean;
   file: { name: string; total: number; index: number; active: boolean; paused: boolean } | undefined;
   bridge: { active: boolean };
+  seq: { active: boolean };
 }
 
 interface SendErrorMessage {
@@ -93,6 +94,15 @@ interface SlotMessage {
   interval?: unknown;
 }
 
+// 顺序发送（1.6.13）：8 槽按序轮发——启动时一次捕获全部槽内容快照，运行中不重取；
+// 空槽跳过；与槽循环 / 文件发送并行交织（互斥哲学：只守自身幂等与断开）。
+interface SeqMessage {
+  type: 'seqSend' | 'seqStop';
+  interval?: unknown;
+  loop?: unknown;
+  slots?: unknown;
+}
+
 export interface SlotSendOptions {
   mode: 'text' | 'hex';
   text: string;
@@ -144,6 +154,13 @@ export class SerialPortAssist extends SerialPortConsumer {
   private sendFilePaused = false;
   // 暂停/继续沿用启动时的间隔（记忆于启动时刻）。
   private sendFileIntervalMs = 100;
+  // 顺序发送（1.6.13）：8 槽按序轮发状态机（对齐文件逐行发送模板）——启动时快照、
+  // 无暂停（二态按钮）、EOF 停止或循环回首非空槽；断开自动停（复位）。
+  private seqBytes: Buffer[] = [];
+  private seqIndex = 0;
+  private seqTimer: ReturnType<typeof setInterval> | undefined;
+  private seqLoop = false;
+  private seqIntervalMs = 100;
   private hostPath = '';
   // 面板可见性（onDidChangeViewState 维护）——状态栏确定性解析的第 2 步依据。
   private panelVisible = false;
@@ -159,6 +176,7 @@ export class SerialPortAssist extends SerialPortConsumer {
   private lastConnection: 'connected' | 'closed' | undefined;
   private lastRecording = false;
   private lastFileIndex = -1;
+  private lastSeqActive = false;
 
   public get devicePath(): string {
     return this.hostPath;
@@ -220,6 +238,7 @@ export class SerialPortAssist extends SerialPortConsumer {
     this.bridgeSession?.detach();
     this.bridgeSession = undefined;
     this.stopAllSlotIntervals();
+    this.stopSeqSend();
     this.stopFileSend();
     this.flush();
     this.postState(true);
@@ -326,6 +345,75 @@ export class SerialPortAssist extends SerialPortConsumer {
 
   public isSlotIntervalActive(index: number): boolean {
     return this.slotTimers.has(index);
+  }
+
+  /** 顺序发送启动：捕获全部非空槽字节快照按序轮发；自身重复启动幂等拒绝。 */
+  public startSeqSend(slots: (SlotSendOptions | undefined)[], interval: number, loop: boolean): boolean {
+    if (this.disconnected || this.seqTimer) {
+      return false;
+    }
+    const bytes: Buffer[] = [];
+    for (const options of slots) {
+      if (!options || typeof options.text !== 'string' || options.text.length === 0) {
+        continue; // 空槽跳过
+      }
+      const built = this.buildOutbound(options.mode, options.text, options.lineEnding);
+      if ('error' in built) {
+        if (built.error !== 'empty') {
+          const error: SendErrorMessage = { type: 'sendError', reason: built.error };
+          void this.panel?.webview.postMessage(error);
+        }
+        return false;
+      }
+      bytes.push(built.bytes);
+    }
+    if (bytes.length === 0) {
+      return false;
+    }
+    this.seqBytes = bytes;
+    this.seqIndex = 0;
+    this.seqLoop = loop;
+    this.seqIntervalMs = Math.max(20, interval);
+    this.seqTimer = setInterval(() => {
+      if (this.disconnected) {
+        this.stopSeqSend();
+        return;
+      }
+      const chunk = this.seqBytes[this.seqIndex];
+      if (!chunk) {
+        // EOF：循环回首非空槽继续，否则防御性停止（正常路径被下面的末槽急停覆盖）
+        if (this.seqLoop) {
+          this.seqIndex = 0;
+          return;
+        }
+        this.stopSeqSend();
+        return;
+      }
+      this.transmit(chunk);
+      this.seqIndex += 1;
+      // 末槽急停（无循环）：发出最后一个非空槽即停止，指示与状态立即翻转
+      if (this.seqIndex >= this.seqBytes.length && !this.seqLoop) {
+        this.stopSeqSend();
+      }
+    }, this.seqIntervalMs);
+    this.postState(true);
+    return true;
+  }
+
+  /** 顺序发送停止：清定时器并复位（重新开始从首非空槽轮发）。 */
+  public stopSeqSend(): void {
+    if (this.seqTimer) {
+      clearInterval(this.seqTimer);
+    }
+    this.seqTimer = undefined;
+    this.seqBytes = [];
+    this.seqIndex = 0;
+    // 停止即推送状态（seq.active=false）——页面按钮文案随之翻转。
+    this.postState(true);
+  }
+
+  public isSeqSendActive(): boolean {
+    return this.seqTimer !== undefined;
   }
 
   /** 选择发送文件（宿主对话框，不 经 页面传内容）；返回路径或取消。 */
@@ -597,12 +685,14 @@ export class SerialPortAssist extends SerialPortConsumer {
     const recording = this.dataRecorder !== undefined;
     const file = this.getSendFileProgress();
     const fileIndex = file?.index ?? -1;
+    const seqActive = this.seqTimer !== undefined;
     const changed =
       force ||
       connection !== this.lastConnection ||
       truncated !== this.lastTruncated ||
       recording !== this.lastRecording ||
-      fileIndex !== this.lastFileIndex;
+      fileIndex !== this.lastFileIndex ||
+      seqActive !== this.lastSeqActive;
     if (!changed) {
       return;
     }
@@ -610,6 +700,7 @@ export class SerialPortAssist extends SerialPortConsumer {
     this.lastTruncated = truncated;
     this.lastRecording = recording;
     this.lastFileIndex = fileIndex;
+    this.lastSeqActive = seqActive;
     const message: StateMessage = {
       type: 'state',
       connection,
@@ -618,7 +709,8 @@ export class SerialPortAssist extends SerialPortConsumer {
       file,
       bridge: {
         active: this.isBridgeActive()
-      }
+      },
+      seq: { active: seqActive }
     };
     void panel.webview.postMessage(message);
   }
@@ -691,6 +783,29 @@ export class SerialPortAssist extends SerialPortConsumer {
       } else {
         this.stopSlotInterval(index);
       }
+      return;
+    }
+    if (msg.type === 'seqSend' || msg.type === 'seqStop') {
+      const m = msg as SeqMessage;
+      if (msg.type === 'seqStop') {
+        this.stopSeqSend();
+        return;
+      }
+      const rawSlots = Array.isArray(m.slots) ? m.slots : [];
+      const slots: (SlotSendOptions | undefined)[] = [];
+      for (const raw of rawSlots.slice(0, 8)) {
+        if (!raw || typeof raw !== 'object') {
+          slots.push(undefined);
+          continue;
+        }
+        const entry = raw as SlotMessage;
+        slots.push({
+          mode: entry.mode === 'hex' ? 'hex' : 'text',
+          text: typeof entry.text === 'string' ? entry.text : '',
+          lineEnding: isLineEnding(entry.lineEnding) ? entry.lineEnding : DEFAULT_LINE_ENDING
+        });
+      }
+      this.startSeqSend(slots, Number(m.interval) || 0, m.loop === true);
       return;
     }
     if (msg.type === 'pickSendFile' || msg.type === 'sendFileOnce' || msg.type === 'startFileSend' || msg.type === 'stopFileSend') {
@@ -781,6 +896,8 @@ export class SerialPortAssist extends SerialPortConsumer {
       stopLines: vscode.l10n.t('Stop lines'),
       pauseLines: vscode.l10n.t('Pause lines'),
       resumeLines: vscode.l10n.t('Resume lines'),
+      seqSend: vscode.l10n.t('Send sequence'),
+      stopSeqSend: vscode.l10n.t('Stop sequence'),
       sendKey: vscode.l10n.t('Send key'),
       loop: vscode.l10n.t('Loop'),
       stop: vscode.l10n.t('Stop'),
@@ -928,6 +1045,10 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
     </div>
     <div id="fileProgress" class="muted"></div>
     <div id="slots"></div>
+    <div class="row">
+      <label class="slotHex muted"><input type="checkbox" id="seqLoop">${L.loop}</label>
+      <button id="btnSeq">${L.seqSend}</button>
+    </div>
   </div>
 </div>
 <script nonce="${nonce}">
@@ -1065,6 +1186,10 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
       el.loopBtn.disabled = true;
       el.loopBtn.textContent = L.loop;
     }
+    const btnSeqEl = document.getElementById('btnSeq');
+    btnSeqEl.disabled = true;
+    btnSeqEl.textContent = L.seqSend;
+    document.getElementById('seqLoop').disabled = true;
     slotLooping.clear();
   };
 
@@ -1317,6 +1442,34 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
     loopBtn.addEventListener('click', () => toggleSlotLoop(i));
   }
 
+  // 顺序发送：槽区下方二态按钮——启动时把 8 槽构建参数整组发宿主（空槽为 null），
+  // 宿主快照轮发；页侧只做预校验（非法标红拒绝）与按钮状态渲染。
+  const seqLoopEl = document.getElementById('seqLoop');
+  const btnSeq = document.getElementById('btnSeq');
+  let seqActive = false;
+  const applySeq = (value) => {
+    seqActive = value === true;
+    btnSeq.textContent = seqActive ? L.stopSeqSend : L.seqSend;
+  };
+  btnSeq.addEventListener('click', () => {
+    if (closed) { return; }
+    if (seqActive) { vscode.postMessage({ type: 'seqStop' }); return; }
+    const posts = [];
+    let count = 0;
+    for (let i = 1; i <= SLOT_COUNT; i++) {
+      const post = buildSlotPost(i);
+      if (!post) {
+        if (slotEls[i - 1].input.value) { markSlotInvalid(i); return; }
+        posts.push(null);
+        continue;
+      }
+      posts.push(post);
+      count += 1;
+    }
+    if (count === 0) { return; }
+    vscode.postMessage({ type: 'seqSend', interval: Number(intervalInput.value) || 0, loop: seqLoopEl.checked, slots: posts });
+  });
+
   const bridgeBtn = document.getElementById('btnBridge');
   const applyBridge = (value) => {
     bridgeActive = value === true;
@@ -1337,6 +1490,7 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
       applyRecording(message.recording === true);
       applyFile(message.file);
       applyBridge(message.bridge?.active === true);
+      applySeq(message.seq && message.seq.active === true);
       if (message.connection === 'closed' && !closed) {
         applyClosed();
       } else if (!closed) {

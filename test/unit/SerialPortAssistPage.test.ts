@@ -34,6 +34,8 @@ const EXPECTED_PAGE_MESSAGES = [
   'slotSend',
   'slotIntervalStart',
   'slotIntervalStop',
+  'seqSend',
+  'seqStop',
   'pickSendFile',
   'sendFileOnce',
   'startFileSend',

@@ -118,6 +118,8 @@
   "Select file": "Select file",
   "Send file": "Send file",
   "Send lines": "Send lines",
+  "Send sequence": "Send sequence",
+  "Stop sequence": "Stop sequence",
   "Stop lines": "Stop lines",
   "Pause lines": "Pause lines",
   "Resume lines": "Resume lines",

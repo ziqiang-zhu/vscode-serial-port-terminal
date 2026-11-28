@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.6.13]
+
+### Added
+- The serial port assist gains sequential sending: a new "Send sequence" button under the send slots transmits the non-empty slots in order with the shared send interval, skipping empty slots; an optional loop restarts from the first non-empty slot after the last one; the button toggles to stop, the running flag rides the panel state, and it resets automatically on disconnect
+
 ## [1.6.12]
 
 ### Improved

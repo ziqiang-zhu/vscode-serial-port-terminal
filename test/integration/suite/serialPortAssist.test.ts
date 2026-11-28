@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { SerialPortAssist } from '../../../src/SerialPortConsumer/SerialPortAssist/SerialPortAssist';
+import { SerialPortAssist, type SlotSendOptions } from '../../../src/SerialPortConsumer/SerialPortAssist/SerialPortAssist';
 import { SerialPortConsumerMode } from '../../../src/SerialPortConnection/SerialPortConnectionService';
 import { RecordingConsumer, TcpTestClient, createHarness, findDevice, waitFor, withTempDir, type TestHarness } from './helpers';
 
@@ -402,6 +402,46 @@ describe('串口助手连接模式（自装配）', () => {
       await harness.service.disconnect(device);
       await config.update('logDirectory', undefined, vscode.ConfigurationTarget.Global);
       temp.dispose();
+    }
+  });
+
+  it('#12 sequential send: snapshot round-robin, loop restart, idempotent reject and empty skip', async () => {
+    const device = findDevice(harness.detector, 'VCOM-ECHO');
+    await harness.service.connect(device, undefined, undefined, 'assist');
+    const assist = instances.at(-1);
+    assert.ok(assist);
+    try {
+      // 4 槽快照：2、4 号空槽跳过；1、3 号合法 HEX（HEX 分支不追加行尾符，字节即解析结果）
+      const slots: (SlotSendOptions | undefined)[] = [
+        { mode: 'hex', text: '55 85 11 94', lineEnding: 'cr' },
+        undefined,
+        { mode: 'hex', text: 'aa bb', lineEnding: 'cr' },
+        undefined,
+      ];
+      const txHexes = () =>
+        assist
+          .snapshotEntries()
+          .filter(entry => entry.dir === 'tx')
+          .map(entry => entry.bytes.toString('hex'));
+      assert.equal(assist.startSeqSend(slots, 20, false), true);
+      // 运行中重复启动幂等拒绝
+      assert.equal(assist.startSeqSend(slots, 20, false), false);
+      // 无循环：发完末个非空槽即自动停（2 槽 × 20ms，余量给足）
+      await waitFor('seq send auto-stops at the last non-empty slot', () => !assist.isSeqSendActive(), 2000);
+      // TX 恰为 1、3 号槽内容按序各一次（空槽 2、4 未产生 TX）
+      assert.deepEqual(txHexes(), ['55851194', 'aabb']);
+      // 循环：EOF 回首非空槽继续——相对启动前再凑满 ≥2 轮（4 条）后急停
+      const baseline = txHexes().length;
+      assert.equal(assist.startSeqSend(slots, 20, true), true);
+      await waitFor('two more full rounds in loop mode', () => txHexes().length >= baseline + 4, 2000);
+      // 循环重启回到首非空槽：轮发次序保持 1 号 → 3 号
+      assert.deepEqual(txHexes().slice(baseline, baseline + 4), ['55851194', 'aabb', '55851194', 'aabb']);
+      assist.stopSeqSend();
+      assert.equal(assist.isSeqSendActive(), false);
+      // 全空载荷拒绝
+      assert.equal(assist.startSeqSend([undefined, undefined, undefined, undefined], 20, false), false);
+    } finally {
+      await harness.service.disconnect(device);
     }
   });
 });
