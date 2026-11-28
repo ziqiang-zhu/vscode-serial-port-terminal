@@ -2,6 +2,12 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.6.15]
+
+### Changed
+- The serial port assist send bar becomes a single-line equal-height layout: the input matches the button height (24px), the bar height is decided by its content and only wraps horizontally as width shrinks; the drag splitter becomes a fixed divider and can no longer be dragged vertically
+- Visual coordination of the assist panel: more vertical padding in the send bar with vertically centered controls, white toolbar buttons, secondary color for the slot "Loop" buttons, and theme accent for checkboxes
+
 ## [1.6.14]
 
 ### Added

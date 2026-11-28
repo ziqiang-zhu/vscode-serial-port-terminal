@@ -928,7 +928,7 @@ export class SerialPortAssist extends SerialPortConsumer {
 body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); margin: 0; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; padding: 8px; gap: 6px; font-size: var(--vscode-font-size); }
 #banner { display: none; padding: 6px 10px; border-radius: 6px; background: var(--vscode-inputValidation-errorBackground); color: var(--vscode-inputValidation-errorForeground); }
 #banner.show { display: block; }
-#toolbar, #bridgebar { display: flex; gap: 6px; align-items: center; }
+#toolbar { display: flex; gap: 6px; align-items: center; }
 button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 4px; padding: 4px 12px; cursor: pointer; transition: background 0.1s ease, transform 0.05s ease, filter 0.08s ease; }
 button:hover { background: var(--vscode-button-hoverBackground); }
 button:active { transform: translateY(1px); filter: brightness(0.85); }
@@ -938,8 +938,10 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
 #status.rx { color: var(--vscode-charts-green); }
 #status.offline { color: var(--vscode-errorForeground); }
 #truncatedNotice { color: var(--vscode-descriptionForeground); margin-left: auto; }
-#btnBridge { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-#btnBridge:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+#btnPause, #btnClear, #btnRecord, #btnBridge { background: #ffffff; color: #181818; }
+#btnPause:hover, #btnClear:hover, #btnRecord:hover, #btnBridge:hover { background: #dcdcdc; }
 #layout { flex: 1; display: flex; gap: 6px; min-height: 0; }
 #leftCol { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .block { border: 1px solid var(--vscode-panel-border); border-radius: 6px; background: var(--vscode-editor-background); }
@@ -965,11 +967,12 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
   #data.noTs .row.dual { grid-template-columns: auto minmax(0, 1fr); }
   #data.noTs .row.dual .cellText { grid-column: 2; }
 }
-#splitter { flex: none; height: 5px; margin: 2px 0; cursor: row-resize; border-radius: 2px; }
-#splitter:hover, #splitter.dragging { background: var(--vscode-focusBorder); }
-#sendbar { flex: none; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 8px; }
-#sendInput { flex: 1 1 200px; min-width: 160px; padding: 4px 6px; resize: none; min-height: 40px; }
+#splitter { flex: none; height: 5px; margin: 2px 0; border-radius: 2px; }
+#sendbar { flex: none; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 11px 8px; }
+#sendbar button, #sendbar select { box-sizing: border-box; height: 24px; }
+#sendInput { flex: 1 1 160px; min-width: 160px; height: 24px; padding: 3px 6px; resize: none; }
 #sendError { color: var(--vscode-errorForeground); }
+#sendError:empty { display: none; }
 #ctrlPanel { flex: none; width: 300px; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow-y: auto; }
 #ctrlPanel .panelTitle { font-weight: 600; }
 #ctrlPanel .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -985,6 +988,7 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
 .slotRow input[type="text"] { flex: 1; min-width: 0; padding: 3px 6px; }
 .slotRow button { padding: 3px 8px; }
 .slotHex { display: flex; align-items: center; gap: 2px; flex: none; }
+input[type="checkbox"] { accent-color: var(--vscode-button-background); margin: 0; }
 .slotRow input.invalid, #sendInput.invalid { border-color: var(--vscode-errorForeground); }
 .muted { color: var(--vscode-descriptionForeground); }
 </style>
@@ -1356,30 +1360,6 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
   btnFileStop.addEventListener('click', () => {
     if (closed || !fileLoaded) { return; }
     vscode.postMessage({ type: 'stopFileSend' });
-  });
-
-  // 推拉分隔条：拖拽分配回显区与发送栏的高度（控制面板宽度不受影响）；
-  // Pointer Capture 保证拖出边界不丢 move/up 事件。
-  const splitter = document.getElementById('splitter');
-  const sendbarEl = document.getElementById('sendbar');
-  splitter.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    const startY = ev.clientY;
-    const startHeight = sendbarEl.getBoundingClientRect().height;
-    splitter.classList.add('dragging');
-    splitter.setPointerCapture(ev.pointerId);
-    const onMove = (e) => {
-      const height = Math.max(44, Math.min(window.innerHeight - 220, startHeight + (startY - e.clientY)));
-      sendbarEl.style.height = height + 'px';
-      sendbarEl.style.flex = 'none';
-    };
-    const onUp = () => {
-      splitter.classList.remove('dragging');
-      splitter.removeEventListener('pointermove', onMove);
-      splitter.removeEventListener('pointerup', onUp);
-    };
-    splitter.addEventListener('pointermove', onMove);
-    splitter.addEventListener('pointerup', onUp);
   });
 
   // 槽发送面板（P2-b）：8 槽——HEX 勾选 + 输入 + 单发（不清框）+ 循环开关
