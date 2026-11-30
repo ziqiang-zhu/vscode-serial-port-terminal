@@ -194,11 +194,9 @@
     const hex = sendModeEl.value === 'hex';
     if (hex) {
       // HEX 客户端预校验（与宿主 parseHexInput 同规则）：合法才发送并计入历史，
-      // 非法标红输入框且不入历史。
-      // 注：此正则忠实迁移自模板字面量时代——彼时 \s 经 ES 转义求值为字面 s，
-      // 实际行为 = /s+/g（空白未剥离、带空格 HEX 输入被页内拒绝），与宿主
-      // parseHexInput（/\s+/g）不符，属历史笔误；修复待独立小批（记入待办）。
-      const clean = text.replace(/s+/g, '');
+      // 非法标红输入框且不入历史。1.6.17 修复：模板字面量时代 `\s` 被转义求值为
+      // 字面 s（实际 /s+/g，空白未剥离），此处恢复与宿主一致的 /\s+/g。
+      const clean = text.replace(/\s+/g, '');
       if (clean.length === 0 || clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) {
         sendInput.classList.add('invalid');
         return;
@@ -321,10 +319,9 @@
     if (!text) { return undefined; }
     const hex = el.hex.checked;
     if (hex) {
-      // 注：此正则忠实迁移自模板字面量时代——彼时 \s 经 ES 转义求值为字面 s，
-      // 实际行为 = /s+/g（空白未剥离、带空格 HEX 输入被页内拒绝），与宿主
-      // parseHexInput（/\s+/g）不符，属历史笔误；修复待独立小批（记入待办）。
-      const clean = text.replace(/s+/g, '');
+      // 1.6.17 修复：模板字面量时代 `\s` 被转义求值为字面 s（实际 /s+/g，空白
+      // 未剥离），此处恢复与宿主 parseHexInput 一致的 /\s+/g。
+      const clean = text.replace(/\s+/g, '');
       if (clean.length === 0 || clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) {
         return undefined;
       }

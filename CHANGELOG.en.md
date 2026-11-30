@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.6.17]
+
+### Fixed
+- HEX mode input containing spaces (such as `55 85 11 94`) was wrongly rejected by the in-page validation and could not be sent — the page regex now matches the host parser and whitespace-separated HEX input sends normally again
+
 ## [1.6.16]
 
 ### Improved
