@@ -194,8 +194,7 @@
     const hex = sendModeEl.value === 'hex';
     if (hex) {
       // HEX 客户端预校验（与宿主 parseHexInput 同规则）：合法才发送并计入历史，
-      // 非法标红输入框且不入历史。1.6.17 修复：模板字面量时代 `\s` 被转义求值为
-      // 字面 s（实际 /s+/g，空白未剥离），此处恢复与宿主一致的 /\s+/g。
+      // 非法标红输入框且不入历史。
       const clean = text.replace(/\s+/g, '');
       if (clean.length === 0 || clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) {
         sendInput.classList.add('invalid');
@@ -263,7 +262,7 @@
 
   const intervalInput = document.getElementById('intervalMs');
 
-  // 文件发送（P2-c）：文件内容驻留宿主（装载后的行表），页面只显示文件名与
+  // 文件发送：文件内容驻留宿主（装载后的行表），页面只显示文件名与
   // 进度；循环勾选 = 逐行 EOF 后循环（文件周期发送）。逐行三态按钮：
   // 空闲 → 开始；播放中 → 暂停；暂停中 → 继续；停止按钮 = 复位重头。
   const applyFile = (info) => {
@@ -304,7 +303,7 @@
     vscode.postMessage({ type: 'stopFileSend' });
   });
 
-  // 槽发送面板（P2-b）：8 槽——HEX 勾选 + 输入 + 单发（不清框）+ 循环开关
+  // 槽发送面板：8 槽——HEX 勾选 + 输入 + 单发（不清框）+ 循环开关
   //（共享间隔 = 文件发送区的间隔输入框）；槽内容驻留页面（会话态，刷新即失）。
   const SLOT_COUNT = 8;
   const slotsEl = document.getElementById('slots');
@@ -319,8 +318,6 @@
     if (!text) { return undefined; }
     const hex = el.hex.checked;
     if (hex) {
-      // 1.6.17 修复：模板字面量时代 `\s` 被转义求值为字面 s（实际 /s+/g，空白
-      // 未剥离），此处恢复与宿主 parseHexInput 一致的 /\s+/g。
       const clean = text.replace(/\s+/g, '');
       if (clean.length === 0 || clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) {
         return undefined;

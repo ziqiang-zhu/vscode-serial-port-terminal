@@ -9,7 +9,7 @@ import { SerialPortConsumer } from '../../SerialPortConnection/SerialPortConsume
 // 发送与桥客户端字节两条来源汇聚于此）。chunk 即一行、无行缓冲（chunk 边界
 // 即时序信息）；空 chunk 跳过（无内容不建文件不写行）。
 // 生命周期与写盘语义全套复用 LogRecorder 模式：懒建文件（open 事件确认创建）、
-// 按大小分割（logMaxFileSize）、A3 失败语义（每次失败都提示、总是允许重试）。
+// 按大小分割（logMaxFileSize）、失败语义（每次失败都提示、总是允许重试）。
 
 export class SerialPortDataRecorder extends SerialPortConsumer {
   readonly id = 'serialPortDataRecorder';
@@ -115,7 +115,6 @@ function formatTimestamp(): string {
   );
 }
 
-/** 小写十六进制、单空格分隔（设计 §6 行格式）。 */
 function toHex(data: Buffer): string {
   return Array.from(data, byte => byte.toString(16).padStart(2, '0')).join(' ');
 }

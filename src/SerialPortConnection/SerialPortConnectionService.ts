@@ -20,8 +20,7 @@ const CONNECT_TIMEOUT_MS = 5_000;
 export class PortOpenTimeoutError extends Error {}
 
 // 连接模式：主 Consumer 的选型依据（串口助手设计 §3——主 Consumer 由连接模式
-// 决定；同设备互斥由"每设备单连接 + status 守卫"天然保证）。缺省 terminal，
-// 全部既有调用方零改动。
+// 决定；同设备互斥由"每设备单连接 + status 守卫"天然保证）。缺省 terminal。
 export type SerialPortConsumerMode = 'terminal' | 'assist';
 
 export class SerialPortConnectionService implements vscode.Disposable {
@@ -93,7 +92,7 @@ export class SerialPortConnectionService implements vscode.Disposable {
         return;
       }
       // 打开成功后进入构造窗口：此后任何异常（工厂/构造器抛错）都必须兜底关闭
-      // 句柄，否则端口被占用且无人持有（A2 契约，见设计文档 §4「连接失败」）。
+      // 句柄，否则端口被占用且无人持有（契约见设计文档 §4「连接失败」）。
       try {
         const connection = new SerialPortConnection(
           device,

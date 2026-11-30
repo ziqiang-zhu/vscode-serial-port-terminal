@@ -31,7 +31,7 @@ const at = (received: string[], index: number): string => {
   return value;
 };
 
-// P4 起打开即开机倒计时：任意键入中断（整块消费），received = [横幅+倒计时, '\r\n=> ']。
+// 打开即开机倒计时：任意键入中断（整块消费），received = [横幅+倒计时, '\r\n=> ']。
 const stopAutoboot = (handle: VirtualPortHandle): void => {
   handle.write(Buffer.from('\r'));
 };

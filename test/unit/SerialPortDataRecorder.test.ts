@@ -10,7 +10,7 @@ import { SerialPortDataRecorder } from '../../src/SerialPortConsumer/SerialPortA
 // 契约（doc/ConsumerDesign/SerialPortAssist设计.md §6 / doc/Test/开发测试体系.md §6.20）：
 // chunk 级记录「[固定毫秒时间戳] 方向 小写HEX」行（\r\n 行尾）；RX 经广播（onData）、
 // TX 经发送漏斗直调（recordTx）；空 chunk 跳过；懒建文件（open 确认创建、「已保存」
-// 以确认为前提）；按大小分割（logMaxFileSize）；A3 失败语义（每次失败都提示、总是
+// 以确认为前提）；按大小分割（logMaxFileSize）；失败语义（每次失败都提示、总是
 // 允许重试）。真实 fs + 临时目录；提示经模块桩记录器做增量断言；配置注入走桩的
 // __setConfiguration（maxBytes 构造期读取）。
 

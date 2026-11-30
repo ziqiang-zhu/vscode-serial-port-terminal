@@ -35,7 +35,7 @@ export function createVirtualHal(enabled: boolean): SerialPortHalVirtual | undef
   ]);
 }
 
-// 测试构建：混排路由（真实 + 虚拟共存，VCOM- 前缀归虚拟）；生产构建：纯真实 HAL（现状不变）。
+// 测试构建：混排路由（真实 + 虚拟共存，VCOM- 前缀归虚拟）；生产构建：纯真实 HAL。
 export function createSerialPortHal(virtualHal: SerialPortHalVirtual | undefined): SerialPortHal {
   return virtualHal
     ? new SerialPortHalComposite(new SerialPortHalImpl(), virtualHal)

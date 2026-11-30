@@ -20,7 +20,7 @@ export class SerialPortConfigStore {
 
   // 存储结构 = 全局池 + 设备引用（refs）两层：池存全部条目，refs 按 identity 记录
   // 挂到各设备的条目 id。树显示与名称校验读 refs（identity 内），参数唯一性校验读
-  // 全池（跨设备防相同参数）。旧版迁移已在 1.5.0 移除，不再读取旧键。
+  // 全池（跨设备防相同参数）。
   getGlobalConfigs(identity: string): SerialPortQuickConfig[] {
     const ids = this.readRefs()[identity] ?? [];
     const pool = this.readPool();

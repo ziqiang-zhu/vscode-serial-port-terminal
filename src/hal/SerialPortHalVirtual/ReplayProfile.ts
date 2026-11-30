@@ -5,7 +5,7 @@ import { VirtualDeviceProfile, VirtualDeviceKind, VirtualEmit } from './VirtualD
 const TICK_MS = 100;
 const LINES_UNIT_MS = 1000; // 1 行的预算（ms 基整数，规避浮点累进漂移）
 
-// 回放播放状态机（控制台 P1 设计需求）：idle 无文件；armed 已选文件待开始
+// 回放播放状态机：idle 无文件；armed 已选文件待开始
 // （端口打开时自动开播，连接中选文件则等待显式开始）；playing 播放中；
 // paused 暂停（进度保留）。EOF 播放结束回 armed；stop 回 armed 并清进度。
 export type ReplayPhase = 'idle' | 'armed' | 'playing' | 'paused';
@@ -52,7 +52,7 @@ export class ReplayProfile extends VirtualDeviceProfile {
     return this.phase;
   }
 
-  // 控制面（P3）：速率播放中即时生效（tick 逐拍读取），待播状态仅保存。
+  // 控制面：速率播放中即时生效（tick 逐拍读取），待播状态仅保存。
   setRate(rate: number): void {
     if (Number.isFinite(rate) && rate >= 1) {
       this.rate = Math.floor(rate);
@@ -70,7 +70,7 @@ export class ReplayProfile extends VirtualDeviceProfile {
     }
   }
 
-  // 控制面（P1 播放状态机）：选文件进入 armed（端口已开也不自动播，显式 [开始播放]）；
+  // 控制面（播放状态机）：选文件进入 armed（端口已开也不自动播，显式 [开始播放]）；
   // 清空文件（取消选择）回 idle。
   setFile(file: string): void {
     this.file = file && file.trim() ? file : undefined;
@@ -88,7 +88,7 @@ export class ReplayProfile extends VirtualDeviceProfile {
       return;
     }
     if (this.phase !== 'armed' || this.playingEmit === undefined) {
-      return; // 仅 armed 且端口已打开时可开始
+      return;
     }
     this.startPlayback();
   }
@@ -128,7 +128,7 @@ export class ReplayProfile extends VirtualDeviceProfile {
   onOpen(emit: VirtualEmit): void {
     this.playingEmit = emit;
     if (this.phase === 'armed') {
-      this.startPlayback(); // 连接时已选文件：自动开播（P2 契约）
+      this.startPlayback(); // 连接时已选文件：自动开播
     }
   }
 

@@ -73,9 +73,9 @@ interface BridgeMessage {
   type: 'bridgeStart' | 'bridgeStop';
 }
 
-// 文件发送（P2-c）：选文件（宿主对话框）→ 装载（按行拆分 + 原始字节缓存）→
+// 文件发送：选文件（宿主对话框）→ 装载（按行拆分 + 原始字节缓存）→
 // 一次性原发 / 逐行播放（暂停/继续/停止状态机；循环 = 文件周期发送）；
-// 行尾符沿用页面行尾符设置（决策 3）。
+// 行尾符沿用页面行尾符设置。
 interface FileMessage {
   type: 'pickSendFile' | 'sendFileOnce' | 'startFileSend' | 'stopFileSend' | 'pauseFileSend' | 'resumeFileSend';
   lineEnding?: unknown;
@@ -83,7 +83,7 @@ interface FileMessage {
   loop?: unknown;
 }
 
-// 槽发送面板（P2-b）：8 个输入槽各自独立——单发 / 循环开关；槽内容驻留页面，
+// 槽发送面板：8 个输入槽各自独立——单发 / 循环开关；槽内容驻留页面，
 // 宿主只收构建参数并按槽号管理循环定时器（多槽并发 = 字节交织，如实呈现）。
 interface SlotMessage {
   type: 'slotSend' | 'slotIntervalStart' | 'slotIntervalStop';
@@ -94,7 +94,7 @@ interface SlotMessage {
   interval?: unknown;
 }
 
-// 顺序发送（1.6.13）：8 槽按序轮发——启动时一次捕获全部槽内容快照，运行中不重取；
+// 顺序发送：8 槽按序轮发——启动时一次捕获全部槽内容快照，运行中不重取；
 // 空槽跳过；与槽循环 / 文件发送并行交织（互斥哲学：只守自身幂等与断开）。
 interface SeqMessage {
   type: 'seqSend' | 'seqStop';
@@ -138,10 +138,10 @@ export class SerialPortAssist extends SerialPortConsumer {
   private readonly buffer = new SerialPortAssistBuffer();
   private dataRecorder: SerialPortDataRecorder | undefined;
   private bridgeSession: AgentBridgeSession | undefined;
-  // 槽循环定时器表（P2-b）：槽号 → 循环定时器；多槽并发 = 字节交织如实呈现。
+  // 槽循环定时器表：槽号 → 循环定时器；多槽并发 = 字节交织如实呈现。
   private readonly slotTimers = new Map<number, ReturnType<typeof setInterval>>();
   private readonly slotBytes = new Map<number, Buffer>();
-  // 文件发送（P2-c）：loadSendFile 时按行拆分（utf-8、过滤空行）并缓存原始字节
+  // 文件发送：loadSendFile 时按行拆分（utf-8、过滤空行）并缓存原始字节
   // ——一次性发送用原始字节（二进制安全），逐行发送用拆分行（按行尾符设置补行尾）。
   // 播放状态机：playing（定时器在跑）/ paused（暂停——停表保留进度）/ 停止（复位
   // 重头）；断开自动停（复位）。
@@ -154,7 +154,7 @@ export class SerialPortAssist extends SerialPortConsumer {
   private sendFilePaused = false;
   // 暂停/继续沿用启动时的间隔（记忆于启动时刻）。
   private sendFileIntervalMs = 100;
-  // 顺序发送（1.6.13）：8 槽按序轮发状态机（对齐文件逐行发送模板）——启动时快照、
+  // 顺序发送：8 槽按序轮发状态机（对齐文件逐行发送模板）——启动时快照、
   // 无暂停（二态按钮）、EOF 停止或循环回首非空槽；断开自动停（复位）。
   private seqBytes: Buffer[] = [];
   private seqIndex = 0;
@@ -279,7 +279,7 @@ export class SerialPortAssist extends SerialPortConsumer {
     return this.dataRecorder !== undefined;
   }
 
-  /** 槽单发（P2-b）：按槽构建字节立即发送（不清槽内容）；HEX 非法推送 sendError。 */
+  /** 槽单发：按槽构建字节立即发送（不清槽内容）；HEX 非法推送 sendError。 */
   public sendSlot(index: number, options: SlotSendOptions): boolean {
     if (this.disconnected) {
       return false;
@@ -355,7 +355,7 @@ export class SerialPortAssist extends SerialPortConsumer {
     const bytes: Buffer[] = [];
     for (const options of slots) {
       if (!options || typeof options.text !== 'string' || options.text.length === 0) {
-        continue; // 空槽跳过
+        continue;
       }
       const built = this.buildOutbound(options.mode, options.text, options.lineEnding);
       if ('error' in built) {
@@ -416,7 +416,7 @@ export class SerialPortAssist extends SerialPortConsumer {
     return this.seqTimer !== undefined;
   }
 
-  /** 选择发送文件（宿主对话框，不 经 页面传内容）；返回路径或取消。 */
+  /** 选择发送文件（宿主对话框，不经页面传内容）；返回路径或取消。 */
   public async pickSendFile(): Promise<string | undefined> {
     const picked = await vscode.window.showOpenDialog({
       canSelectMany: false,
@@ -862,7 +862,7 @@ export class SerialPortAssist extends SerialPortConsumer {
   }
 
   private transmit(bytes: Buffer): void {
-    // 先记录后发送（TX 时间戳即发送时刻——设计 §5.2）；P1-b 桥客户端字节经
+    // 先记录后发送（TX 时间戳即发送时刻——设计 §5.2）；桥客户端字节经
     // 桥回调进入同一漏斗。
     this.dataRecorder?.recordTx(bytes);
     this.buffer.push(bytes, 'tx');

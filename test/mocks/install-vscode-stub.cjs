@@ -2,7 +2,7 @@
 
 // 测试专用模块桩：经 `node --require ./test/mocks/install-vscode-stub.cjs` 预加载，
 // 劫持 Module._load 把 'vscode' 重定向到最小测试替身（见 doc/Test/开发测试体系.md §5.2）。
-// 仅实现 P0 单元测试所需成员；业务源码零改动。
+// 仅实现单元测试所需成员；业务源码零改动。
 
 const { EventEmitter: NodeEventEmitter } = require('node:events');
 const Module = require('node:module');
@@ -39,7 +39,7 @@ class EventEmitter {
 }
 
 const l10n = {
-  // 仅实现 P0 用到的 {n} 占位符替换。
+  // 仅实现单元测试用到的 {n} 占位符替换。
   t(message, ...args) {
     return String(message).replace(/\{(\d+)\}/g, (raw, index) => {
       const value = args[Number(index)];
@@ -60,7 +60,7 @@ const workspace = {
       },
     };
   },
-  // 配置监听捕获：A8 粒度用例经 __fireConfigurationChange(sections) 模拟一次变更，
+  // 配置监听捕获：粒度用例经 __fireConfigurationChange(sections) 模拟一次变更，
   // listener 收到的事件以 affectsConfiguration(section) 按传入节名数组判定。
   onDidChangeConfiguration(listener) {
     configurationChangeListeners.push(listener);

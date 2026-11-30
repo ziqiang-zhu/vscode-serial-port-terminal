@@ -12,7 +12,7 @@ export type { VirtualDeviceKind };
 // SerialPortHal 的虚拟设备实现（契约见 doc/Hal/SerialPortHalVirtual规划.md）。
 // 纯逻辑组件：不 import vscode 与第三方包，runtime / interactionDir / replay*
 // 由装配层读配置后构造注入，保证可直接纳入 node:test 单元测试。
-// 默认注册集为当前已实现画像全集（P0 Echo + P1 Linux / U-Boot + P2 Replay）。
+// 默认注册集为当前已实现画像全集。
 
 export interface VirtualConsoleEntry {
   path: string;
@@ -84,7 +84,7 @@ export class SerialPortHalVirtual implements SerialPortHal {
     return Promise.resolve(handle);
   }
 
-  // —— 控制面（P3，仅虚拟设备控制台使用；SerialPortHal 契约之外的能力）——
+  // —— 控制面（仅虚拟设备控制台使用；SerialPortHal 契约之外的能力）——
 
   // 设备侧注入：向该端口订阅者推送数据（端口未打开则静默丢弃）。
   inject(path: string, data: Buffer): void {
@@ -138,7 +138,7 @@ export class SerialPortHalVirtual implements SerialPortHal {
     }
   }
 
-  // 控制面（P1 播放状态机）：回放设备的显式播放控制。
+  // 控制面（播放状态机）：回放设备的显式播放控制。
   play(path: string): void {
     const profile = this.entries.get(path)?.profile;
     if (profile instanceof ReplayProfile) {

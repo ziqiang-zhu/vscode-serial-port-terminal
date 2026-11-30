@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-// 语言包键集守卫（doc/Test/开发测试体系.md §6.16；本地化 L1/L2 契约）：
+// 语言包键集守卫（doc/Test/开发测试体系.md §6.16；本地化键集契约）：
 // 四份语言资源键集两两对称——bundle en/zh、package.nls en/zh。漂移（一侧加键、
 // 另一侧漏加）在本守卫即时失败。直读仓库根的真实语言包（__dirname 上三级），
 // 零依赖无桩。
-// 注意：VDC 产品化（1.5.15）起清单不再净化；选择器去设置化（1.5.16）后 testMode
-// 六键退场，package.nls 无"净化态"、恒为全量对称；清单 %key% 引用的存在性归
-// verify-release-manifest.js 断言。
+// 注意：清单不再净化，testMode 六键退场，package.nls 无"净化态"、恒为全量
+// 对称；清单 %key% 引用的存在性归 verify-release-manifest.js 断言。
 
 const repoRoot = path.join(__dirname, '..', '..', '..');
 

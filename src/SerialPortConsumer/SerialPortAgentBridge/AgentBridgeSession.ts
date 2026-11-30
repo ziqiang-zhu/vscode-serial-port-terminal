@@ -6,7 +6,7 @@ import { AgentBridgeCancelledError, SerialPortAgentBridge } from './SerialPortAg
 // startBridge 全流程（读 agentBridge.* 配置 → 选端口 → 构造 → 注册 → listen →
 // 呈现）在 Terminal 与 Assist 双消费方共用，呈现差异经 presenter 回调注入
 //（Terminal = 状态栏拉模型 + toast；Assist = 页内推模型）。bridgeStarting 重入
-// 守卫随会话走（A4 先例：选端口窗口持锁、listen 窗口由 bridge 置位后的守卫自然
+// 守卫随会话走（选端口窗口持锁、listen 窗口由 bridge 置位后的守卫自然
 // 拦截），防双开竞态。
 
 export interface AgentBridgeOwner {
@@ -121,7 +121,7 @@ export class AgentBridgeSession {
     this.presenter.onChange();
   }
 
-  /** 断开收尾：桥随 Connection 关闭链自行清理（A11 取消路径含其中），托管方仅丢弃会话引用。 */
+  /** 断开收尾：桥随 Connection 关闭链自行清理（取消路径含其中），托管方仅丢弃会话引用。 */
   detach(): void {
     this.bridge = undefined;
     this.address = undefined;

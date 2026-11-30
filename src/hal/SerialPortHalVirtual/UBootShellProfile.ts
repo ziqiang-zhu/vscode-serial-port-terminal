@@ -25,7 +25,7 @@ const KERNEL_BOOT_LOG = [
 ].join('\n');
 
 // 虚拟 U-Boot 终端画像（内置默认表见 doc/Hal/SerialPortHalVirtual规划.md §4.3）。
-// 开机链路（P4）：打开输出横幅 + 自动开机倒计时（按秒退格更新，不先显示提示符）；
+// 开机链路：打开输出横幅 + 自动开机倒计时（按秒退格更新，不先显示提示符）；
 // 窗口内首个输入块中断倒计时（整块被消费：不回显、不进入行缓冲），停留 U-Boot 会话；
 // 倒计时自然到期或 U-Boot 会话中执行 `boot` 切换 Linux 会话——命令表整体委托内嵌
 // LinuxShellProfile（避免命令表双份维护），U-Boot 专属命令按 Linux 未知格式回退；

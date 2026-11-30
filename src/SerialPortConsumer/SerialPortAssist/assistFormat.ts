@@ -18,7 +18,6 @@ export function isLineEnding(value: unknown): value is AssistLineEnding {
   return typeof value === 'string' && value in LINE_ENDINGS;
 }
 
-/** 文本模式行尾符应用：在选择的位置把对应行尾追加到文本末尾（none → 原样）。 */
 export function applyLineEnding(text: string, ending: AssistLineEnding): string {
   return text + (LINE_ENDINGS[ending] ?? '');
 }

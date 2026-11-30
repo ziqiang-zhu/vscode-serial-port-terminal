@@ -148,7 +148,7 @@ export class SerialPortTerminal extends SerialPortConsumer {
   onClosed(): void {
     this.pty?.notifyDisconnected(this.hostPath);
     this.logRecorder = undefined;
-    // 桥随 Connection 关闭链自行清理（A11 取消路径含其中），此处仅丢弃会话引用。
+    // 桥随 Connection 关闭链自行清理（取消路径含其中），此处仅丢弃会话引用。
     this.bridgeSession?.detach();
     this.bridgeSession = undefined;
     this.detachTerminal();

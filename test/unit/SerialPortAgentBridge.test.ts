@@ -47,7 +47,7 @@ describe('SerialPortAgentBridge（listen 取消）', () => {
 // 客户端数回调契约（AgentBridge设计 §4/§7）：接入/断开后以当前在线数触发；
 // 构造不传回调时事件静默（可选参兼容）；onClosed 收尾销毁 socket 不触发
 // （destroy 后迟到的 'close' 事件不回调）。客户端 'connect' 事件可能早于服务端
-// accept 被处理（Windows IOCP 时序坑，同集成 helpers 教训）——轮询等待回调事件，
+// accept 被处理（Windows IOCP 时序坑）——轮询等待回调事件，
 // 不做事件循环顺序假设。
 describe('SerialPortAgentBridge（客户端数回调）', () => {
   const makeBridge = () => {
@@ -134,7 +134,7 @@ describe('SerialPortAgentBridge（客户端数回调）', () => {
   });
 });
 
-// 出站字节回调契约（AgentBridge设计 §4 / 串口助手设计 §7，P1-b）：桥客户端
+// 出站字节回调契约（AgentBridge设计 §4 / 串口助手设计 §7）：桥客户端
 // 发来的字节（即将写入串口）在转发 send 之前按到达顺序触发；设备→客户端方向
 //（onData）不触发；readonly 模式 socket 不挂 data handler 天然不触发；不传 =
 // 行为与现状完全一致（Terminal 传 5 参零改动）。桥未 attach 到 Connection 时

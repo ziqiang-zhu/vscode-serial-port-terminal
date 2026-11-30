@@ -129,7 +129,7 @@ describe('连接生命周期（自装配）', () => {
     assert.ok(consumer.closed);
   });
 
-  // A1 契约（SerialPortConnection设计.md §1/§4）：扩展停用时 Connection 全部销毁、
+  // 契约（SerialPortConnection设计.md §1/§4）：扩展停用时 Connection 全部销毁、
   // 端口关闭。经 context.subscriptions 的 dispose 链验证（与真实停用路径同构）。
   it('#10 disposes all connections when the extension host disposes the service', async () => {
     const deviceA = findDevice(harness.detector, 'VCOM-LINUX');
@@ -161,7 +161,7 @@ describe('连接生命周期（自装配）', () => {
     await handle.close();
   });
 
-  // A2 契约（SerialPortConnection设计.md §4「连接失败」）：打开成功后的构造窗口
+  // 契约（SerialPortConnection设计.md §4「连接失败」）：打开成功后的构造窗口
   // 内任何异常都必须兜底关闭句柄——否则端口被占用且无人持有。虚拟 HAL 的
   // openPort 幂等性（同路径重复打开返回独立句柄）不能暴露泄漏，故用"工厂抛错 +
   // dispose 后端口可复开"组合验证：句柄若未关闭，close 链也不会被触发，只能靠
@@ -189,7 +189,7 @@ describe('连接生命周期（自装配）', () => {
     }
   });
 
-  // A1 契约（SerialPortConnection设计.md §5.1「拔除竞态防护」）：openPort 的 await
+  // 契约（SerialPortConnection设计.md §5.1「拔除竞态防护」）：openPort 的 await
   // 窗口内设备被拔（removed 链回写 disconnected），打开成功后复核不通过 → 关闭
   // 句柄、静默放弃，不构造 Connection。虚拟 HAL 的 openPort 即时 resolve，无法
   // 制造窗口，故以受控 stub HAL（手工放行 + close 追踪）确定性复现竞态时序。
