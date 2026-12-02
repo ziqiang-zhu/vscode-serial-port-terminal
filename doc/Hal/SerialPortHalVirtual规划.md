@@ -1,10 +1,10 @@
 # SerialPortHalVirtual 设计
 
-> 状态：P0–P4 已实现（演进路线收官）｜ 目录：`src/hal/SerialPortHalVirtual/` ｜ 上位文档：[总体架构.md](../总体架构.md) ｜ 契约：[SerialPortHal设计.md](SerialPortHal设计.md)
+> 状态：P0–P5 已实现（含 VDC 产品化）｜ 目录：`src/hal/SerialPortHalVirtual/` ｜ 上位文档：[总体架构.md](../总体架构.md) ｜ 契约：[SerialPortHal设计.md](SerialPortHal设计.md)
 
 ## 1. 定位
 
-SerialPortHalVirtual 是产品测试模式的载体：`SerialPortHal` 接口的虚拟设备实现，与 `SerialPortHalImpl` 并列，经编译期开关进入构建，仅用于测试模式。上层 Detector、ConnectionService、Connection 与全部 Consumer 零改动地运行在虚拟设备之上，配套虚拟设备控制台（§8）提供设备侧的运行时控制。
+SerialPortHalVirtual 是 `SerialPortHal` 接口的虚拟设备实现，与 `SerialPortHalImpl` 并列：既是测试构建默认开启的虚拟设备实现，也随产品包发布并由 `serialPortTerminal.virtualConsole` 设置门控（默认关闭，重启生效）。上层 Detector、ConnectionService、Connection 与全部 Consumer 零改动地运行在虚拟设备之上，配套虚拟设备控制台（§8）提供设备侧的运行时控制。
 
 用途：
 
@@ -15,14 +15,14 @@ SerialPortHalVirtual 是产品测试模式的载体：`SerialPortHal` 接口的�
 ## 2. 设计目标
 
 - **零业务侵入**：虚拟实现只存在于 HAL 层与装配层，不触碰任何服务层与 Consumer，见 [SerialPortHal设计.md](SerialPortHal设计.md) §2「可替换、可测试」；
-- **编译期隔离**：虚拟 HAL 经源码开关进入构建，不存在运行时切换与设置切换；生产发布构建必须为真实 HAL；
+- **构建与激活期门控**：源码编译期常量 `USE_VIRTUAL_HAL` 恒为 `false`（仅测试构建产物注入 `true`），产品构建下默认关闭、由 `serialPortTerminal.virtualConsole` 设置在激活期一次性门控（重启生效，不热切换）；
 - **显式区分**：虚拟设备在树视图中带 Virtual 标注，与真实设备明确区分；
 - **参数容错**：连接参数（波特率、帧格式、流控）允许正常设置，实现直接忽略，上层连接流程不因虚拟设备产生分支；
 - **行为可扩展**：命令应答表驱动，应答目录文件覆盖内置表，新增虚拟指令不需要改代码。
 
 ## 3. 设备清单
 
-测试构建下默认提供四台虚拟设备，每台固定一个实例（`listDevices` 只返回虚拟设备）：
+启用虚拟 HAL 后提供四台虚拟设备，每台固定一个实例（`SerialPortHalVirtual.listDevices()` 自身仅返回虚拟设备；实际运行中通过 `SerialPortHalComposite` 与真实串口混排并集展示，真实在前）：
 
 | 设备 | 路径 | 画像 | 用途 |
 |---|---|---|---|
@@ -191,7 +191,7 @@ handle.write(data) → responseDelay 延迟 → 画像处理 → emit onData(输
 | 4 | 防误发布校验 | `scripts/verify-hal-selection.js`：校验 `halSelection.ts` 中开关字面量为 `false`；`vscode:prepublish` 追加该前置 |
 | 5 | 单元测试 | 用例清单见 `doc/Test/开发测试体系.md` §6.5（11 例：设备枚举、参数忽略、回显、保序、延迟、close 语义、订阅口完整性） |
 
-实现约束：虚拟 HAL 不 import `vscode` 与第三方包（`responseDelay` 经构造参数注入、由装配层读配置传入），保持纯逻辑可直接单测；背压 P0 恒为放行（`write` 恒返回 `true`），仅保留接口。
+实现约束：虚拟 HAL 不 import `vscode` 与第三方包（`responseDelay` 经构造参数注入；初版由装配层读配置传入，1.5.16 去设置化后改为硬编码默认值 `0` 并由控制台运行期调节），保持纯逻辑可直接单测；背压 P0 恒为放行（`write` 恒返回 `true`），仅保留接口。
 
 ### 10.2 P1 实施拆分
 
@@ -214,7 +214,7 @@ handle.write(data) → responseDelay 延迟 → 画像处理 → emit onData(输
 | # | 内容 | 落点 |
 |---|---|---|
 | 1 | Replay 画像 | `ReplayProfile`（继承 `VirtualDeviceProfile`，不经命令壳基类）：构造注入 `(file?, rate = 100, loop = false)`；`onOpen` 读取文件 + 启动 100ms 节拍批发（余数累进）；EOF 按 `loop` 循环/停止；`onClose` 清定时器；`onInput` 忽略；文件按原始字节切片（含行尾），内容字节级保真 |
-| 2 | 装配 | `halSelection.ts` 注册第四台设备（读 `replayFile` / `replayRate` / `replayLoop` 配置注入）；`SerialPortHalVirtual` 默认注册集扩为四台 |
+| 2 | 装配 | `halSelection.ts` 注册第四台设备（P2 初版读 `replayFile` / `replayRate` / `replayLoop` 配置注入，1.5.16 去设置化后改为硬编码默认值并由控制台运行期调节）；`SerialPortHalVirtual` 默认注册集扩为四台 |
 | 3 | 单元测试 | 用例清单见 `doc/Test/开发测试体系.md` §6.7（13 例，`mock.timers` 控时） |
 
 实现约束沿用 §10.1：纯逻辑（仅 Node 内建 fs）、无 vscode 依赖；运行时速率调整归 P3 控制面 API。
@@ -225,13 +225,13 @@ handle.write(data) → responseDelay 延迟 → 画像处理 → emit onData(输
 |---|---|---|
 | 1 | 控制面与运行态 | `VirtualPortHandle`：延迟/背压改读 per-profile **运行态对象**（`delay` / `backpressure` 可变）；阻塞时 write 排队返回 `false`，放行按序送达 + `onDrain`；新增 `injectFromDevice(data)`（设备侧注入 → onData） |
 | 2 | 控制面 API | `SerialPortHalVirtual` 增 per-profile 运行态（`online` / `delay` / `backpressure` / `rate` / `loop` / `file`）与 `inject` / `setOnline` / `setBackpressure` / `setDelay` / `setRate` / `setLoop` / `setReplayFile` / `setInteractionDir`；`listDevices` 过滤离线画像、`openPort` 拒绝离线路径；`ReplayProfile` / `CommandShellProfile` 增对应 setter（interactionDir 即时生效） |
-| 3 | 控制台视图 | `src/view/SerialPortConsoleView.ts`：`WebviewView` 提供器（挂 `serialPortTerminalSideBar`）+ 内联 HTML/JS（CSP nonce）+ postMessage 协议 + `state` 推送；生产构建渲染「仅在测试构建可用」占位 |
-| 4 | 装配与清单 | `halSelection` 导出 `USE_VIRTUAL_HAL` + `createVirtualHal()`（返回 `SerialPortHalVirtual \| undefined`）；`extension.ts` 注册控制台（携带虚拟 HAL 实例）；`package.json` contributes.views 声明 `serialPortConsole` + configuration 声明 5 个 `testMode.*` 设置 |
-| 5 | 单元测试 | 用例清单见 `doc/Test/开发测试体系.md` §6.8（13 例：控制面语义 + 背压队列 / drain + 在线拔出 + live 调整；Webview 页面本身归 P1 集成测试范围） |
+| 3 | 控制台视图 | `src/view/SerialPortConsoleView.ts`：`WebviewView` 提供器（挂 `serialPortTerminalSideBar`）+ 内联 HTML/JS（CSP nonce）+ postMessage 协议 + `state` 推送；关闭 `virtualConsole` 时由视图 `when` 守卫隐藏，占位文案仅作防线兜底 |
+| 4 | 装配与清单 | `halSelection` 导出 `USE_VIRTUAL_HAL` + `createVirtualHal()`（现已演进为 `createVirtualHal(enabled: boolean)`，返回 `SerialPortHalVirtual \| undefined`）；`extension.ts` 注册控制台（携带虚拟 HAL 实例）；`package.json` contributes.views 声明 `serialPortConsole`（初版含 5 个 `testMode.*` 设置，已于 1.5.16 移除） |
+| 5 | 单元测试 | 用例清单见 `doc/Test/开发测试体系.md` §6.8（初版 13 例、现为 18 例：控制面语义 + 背压队列 / drain + 在线拔出 + live 调整 + 回放状态机与连接态复位；Webview 页面本身归 P1 集成测试范围） |
 
 > **现状（2026-11-05）**：P2 已实现——`ReplayProfile` 按上表落地（节拍累进采用 ms 基整数规避浮点漂移），13 例单测全绿（`doc/Test/开发测试体系.md` §6.7），四台虚拟设备齐备（§3 最终形态）。
 
-> **现状（2026-11-06）**：P3 已实现——上表五项全部落地：控制面运行态（`VirtualRuntime` 按引用共享，控制面修改即时作用于存活句柄）、8 个控制面 API + 离线过滤/拒绝、控制台视图（`state` 推送 + 占位页）、装配与清单（`createVirtualHal()`、`serialPortConsole` 视图、5 个 `testMode.*` 设置）、13 例控制面单测全绿（`doc/Test/开发测试体系.md` §6.8）。Webview 页面交互归 P1 集成测试范围。
+> **现状（2026-11-06）**：P3 已实现——上表五项全部落地：控制面运行态（`VirtualRuntime` 按引用共享，控制面修改即时作用于存活句柄）、8 个控制面 API（现已扩展至 11 个，含回放 `play`/`pause`/`stop`）+ 离线过滤/拒绝、控制台视图（`state` 推送 + 防线占位页）、装配与清单（初版 `createVirtualHal()`、`serialPortConsole` 视图、5 个 `testMode.*` 设置；后演进为 `createVirtualHal(enabled: boolean)` 且 `testMode.*` 已于 1.5.16 移除）、控制面单测初版 13 例全绿（现扩充至 18 例，见 `doc/Test/开发测试体系.md` §6.8）。Webview 页面交互归 P1 集成测试范围。
 
 > **P1 补充（2026-11-07，控制台回放状态机）**：回放画像增播放状态机（`idle / armed / playing / paused`，见 §4.4），控制面 API 增 `play` / `pause` / `stop`，快照字段增 `playback` / `connected`；控制台回放区改按钮组交互——选文件不自动播（显式 [开始播放]）、已选文件禁止直接更换（[取消选择] 后可重选）。连接时文件已选仍自动开播（P2 契约不变）。
 
@@ -241,14 +241,14 @@ handle.write(data) → responseDelay 延迟 → 画像处理 → emit onData(输
 |---|---|---|
 | 1 | 开机链路状态机 | `UBootShellProfile`：会话状态（`uboot` / `linux`，`close` 复位）；`onOpen` 覆写为输出横幅 + 倒计时行并启动按秒退格更新（画像自带定时器，`onClose` 清理并复位）；倒计时窗口内 `onInput` 首个输入块中断（整块消费、不回显不缓冲）；到期或 `boot` 命令 → 内核启动信息 + Linux 会话切换（`banner` / `prompt` / 内置表 / 未知格式按会话取值，Linux 侧委托内嵌 `LinuxShellProfile`，避免命令表双份维护）；`VCOM-LINUX` 画像不变 |
 | 2 | 混排路由 | `src/hal/SerialPortHalComposite.ts`：实现 `SerialPortHal`，构造注入 `(real, virtual, prefix = 'VCOM-')`（依赖接口而非具体实现，测试以桩注入真实侧）；`listDevices` = 两侧并集（真实在前）；`openPort` 按前缀路由——前缀命中走虚拟（含离线拒绝），其余透传真实 HAL（未知设备的明确报错由真实侧给出） |
-| 3 | 装配 | `halSelection.ts`：恢复 `createSerialPortHal(virtualHal)` 工厂——`virtualHal` 非空（`USE_VIRTUAL_HAL = true`）→ `new SerialPortHalComposite(new SerialPortHalImpl(), virtualHal)`（混排，真实 + 虚拟共存）；`undefined` → 纯 `SerialPortHalImpl`（现状不变）；`extension.ts` 改用该工厂获取 HAL（虚拟实例仍单独持有，供控制台使用）；`verify-hal-selection.js` 校验逻辑不变 |
+| 3 | 装配 | `halSelection.ts`：恢复 `createSerialPortHal(virtualHal)` 工厂——`virtualHal` 非空（P4 时仅 `USE_VIRTUAL_HAL = true` 触发，P5 1.5.15 起由 `USE_VIRTUAL_HAL \|\| virtualConsole` 设置门控触发）→ `new SerialPortHalComposite(new SerialPortHalImpl(), virtualHal)`（混排，真实 + 虚拟共存）；`undefined` → 纯 `SerialPortHalImpl`；`extension.ts` 改用该工厂获取 HAL（虚拟实例仍单独持有，供控制台使用）；`verify-hal-selection.js` 校验逻辑不变 |
 | 4 | 单元测试 | 用例清单见 `doc/Test/开发测试体系.md` §6.9（开机链路 12 例 + 混排路由 6 例，`mock.timers` 控时；新测试文件，套件版本 minor +1） |
 | 5 | 构建参数化开关 | `scripts/build.js` 读 `USE_VIRTUAL_HAL` 环境变量、产物级注入开关值（替换后断言恰好命中 1 处，防发射格式漂移静默失效）、指纹增 `virtualHal` 字段；`.vscode/tasks.json` 增 `compile:test-hal` 任务（`options.env` 注入）、`launch.json` 默认 `Debug` 挂测试构建、新增 `Debug (real HAL)` 挂默认构建；源码字面量自此恒 `false`（配置方法与原理见 [../编译指导.md](../编译指导.md)） |
-| 6 | 产品化打包 | `scripts/package.js`（`npm run package`）：备份清单 → 净化（移除 `serialPortConsole` 视图、5 个 `testMode.*` 配置及对应本地化键，前后结构断言）→ `vsce package` → `finally` 恢复清单；`scripts/verify-release-manifest.js` 挂 prepublish 链尾机械拦截未净化打包；发布 VSIX 无虚拟设备控制台面板与 `testMode.*` 设置项（产物中虚拟 HAL 编译物运行时不可达，彻底剔除归打包器 tree-shaking，不为此引入依赖） |
+| 6 | 产品化打包 | P4 阶段曾以 `scripts/package.js`（备份清单 → 净化移除 `serialPortConsole` 视图与 `testMode.*` 配置 → `vsce package` → 恢复清单）配合 `verify-release-manifest.js` 实现净化打包；P5（1.5.15 VDC 产品化 + 1.5.16 去设置化）已取代为 `virtualConsole` 设置门控、视图 `when` 守卫与 `npm run package = vsce package`（`scripts/package.js` 已删除，`verify-release-manifest.js` 改为存在性与洁净性断言） |
 
 实现约束沿用 §10.1：纯逻辑、无 vscode 依赖；倒计时定时器归画像自带（同 `ReplayProfile` 先例）；控制台不新增画像专属控件（§8 通用控制定位不变，开机链路无需控制面 API）。
 
-> **现状（2026-11-06）**：P4 已实现——上表四项全部落地：开机链路状态机（`UBootShellProfile` 会话切换 + 按秒退格倒计时定时器 + close 复位，Linux 命令表/提示符委托内嵌 `LinuxShellProfile`）、`SerialPortHalComposite` 混排路由（前缀路由 + 并集枚举真实在前）、装配（`createSerialPortHal(virtualHal)` 组合混排，生产构建纯真实 HAL 不变）、18 例单测全绿（`doc/Test/开发测试体系.md` §6.9）。**HalVirtual 演进路线（P0–P4）至此全部完成。**
+> **现状（2026-11-06；P5 2026-11-22 演进）**：P4 上表六项全部落地：开机链路状态机（`UBootShellProfile` 会话切换 + 按秒退格倒计时定时器 + close 复位，Linux 命令表/提示符委托内嵌 `LinuxShellProfile`）、`SerialPortHalComposite` 混排路由（前缀路由 + 并集枚举真实在前）、装配（`createSerialPortHal(virtualHal)` 组合混排）、18 例单测全绿（`doc/Test/开发测试体系.md` §6.9）、构建参数化开关与产品化打包。后续 P5（1.5.15 VDC 产品化 + 1.5.16 去设置化）以 `virtualConsole` 设置门控、视图 `when` 守卫与 `npm run package = vsce package` 取代 P4 净化清单方案并移除 `testMode.*` 设置。**HalVirtual 演进路线（P0–P5）至此全部完成。**
 
 ## 11. 组件结构
 

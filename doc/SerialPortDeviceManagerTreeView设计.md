@@ -44,7 +44,7 @@ classDiagram
 
 - `serialPortDeviceList.*` —— 视图级命令（如扫描）；
 - `serialPortDevice.*` —— 设备条目级命令（如连接、断开）；
-- `serialPortQuickConfig.*` —— 快捷配置级命令（添加、重命名、删除、用配置连接）；
+- `serialPortQuickConfig.*` —— 快捷配置级命令（添加、重命名、删除）；
 - 所有命令在 `contributes.commands` 中统一加 `category` 为 `Serial Port Terminal`，命令面板中显示为 `Serial Port Terminal: <命令名>`，便于区分；
 - 用户可见命令名一律经 `%...%` 本地化占位符解析（package.nls.json / package.nls.zh-cn.json）；
 - 运行时用户可见字符串（提示、按钮、校验消息）一律经 `vscode.l10n.t` 解析，语言包在 `l10n/bundle.l10n.json`（英文基准）与 `l10n/bundle.l10n.zh-cn.json`；日志（console）不本地化（不经 `vscode.l10n.t`），为开发期调试输出。
@@ -80,7 +80,7 @@ connecting 态不匹配任何连接 / 断开按钮（用于禁用连接操作）
 | `serialPortDevice.connect` | 选中该设备的配置子节点时直连该配置（跳过选择器）；否则弹参数选择器（手动配置参数 + 已存配置[上次使用置顶]）；连接成功后 `configStore.setLastUsedConfig` |
 | `serialPortDevice.connectAssist` | 与 `serialPortDevice.connect` 同一参数选择器流程，仅连接模式实参不同（`assist`） |
 | `serialPortDevice.disconnect` | `connectionService.disconnect(item.device)` |
-| `serialPortQuickConfig.add` | `configStore.add(identity, name, config)`（经两步向导收集输入） |
+| `serialPortQuickConfig.add` | 经选择提供两条路径：新建（输入名称 + 三步参数向导：波特率 / 帧格式 / 流控）经 `configStore.add(identity, name, config)`；引用已有配置经 `configStore.attach(identity, configId)` |
 | `serialPortQuickConfig.rename` | `configStore.rename(identity, id, name)` |
 | `serialPortQuickConfig.remove` | `configStore.remove(identity, id)` |
 

@@ -16,6 +16,7 @@ tsconfig.test.json
 .git/**
 .gitignore
 .zcodeignore
+AGENTS.md
 tsconfig.json
 package-lock.json
 *.vsix

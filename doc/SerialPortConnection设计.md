@@ -81,7 +81,7 @@ flowchart TD
 
 - 打开动作在 Service 侧：失败时 Connection 尚未产生，失败路径没有销毁负担；
 - **拔除竞态防护**：打开动作为异步，await 窗口内设备可能被拔（removed 事件链触发 disconnect、状态回写 disconnected）。打开成功后复核同路径仍为同一设备模型且仍处 connecting，不满足则关闭句柄静默放弃——设备拔除不是连接失败，不弹错误提示。无此复核将产生孤儿连接：销毁请求经 `disconnectByPath` 永久短路，连接持续整个会话、依附 Consumer 不收尾、映射覆盖不执行旧连接收尾；
-- **打开挂起超时**：驱动假死时 `openPort` 可能永不返回，设备将永久停在 connecting（该态不匹配任何连接 / 断开按钮，UI 无重试入口）。打开挂起超过 5 秒视为失败——回滚 disconnected 并弹专属「连接超时」提示，用户可立即重试；竞速中迟到的打开成功其句柄已无人持有，兜底关闭防幽灵句柄占用端口。超时时长为模块常量（5 秒），构造器可选参注入（测试用）；显式的 connecting 态「取消」按钮属 UI 增强，见增强候选。
+- **打开挂起超时**：驱动假死时 `openPort` 可能永不返回，设备将永久停在 connecting（该态不匹配任何连接 / 断开按钮，UI 无重试入口）。打开挂起超过 5 秒视为失败——回滚 disconnected 并弹专属「连接超时」提示，用户可立即重试；竞速中迟到的打开成功其句柄已无人持有，兜底关闭防幽灵句柄占用端口。超时时长为模块常量（5 秒），构造器可选参注入（测试用）。
 - 端口句柄所有权在构造时移交 Connection：此后数据的收发与关闭由 Connection 负责；
 - 守卫规则：目标设备状态非 disconnected 时连接请求**必须**被拒绝（防止并发重复打开）。
 
@@ -159,7 +159,3 @@ classDiagram
     SerialPortConnectionService --> SerialPortHal : openPort
     SerialPortConnection --> SerialPortHandle : 持有
 ```
-
-## 9. 路线图
-
-- **M3**：SerialPortTerminal 完善 —— 输入增强（行尾符配置）、Parser（Consumer 自决）。

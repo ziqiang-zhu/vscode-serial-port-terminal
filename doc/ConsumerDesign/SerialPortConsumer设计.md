@@ -129,7 +129,3 @@ classDiagram
     SerialPortConnection ..|> SerialPortConsumerHost : 实现
     SerialPortConsumer --> SerialPortConsumerHost : attach 注入
 ```
-
-## 7. 路线图
-
-- **M3**：输入增强（行尾符配置）与 Parser（Consumer 自决）演进。

@@ -84,10 +84,4 @@ classDiagram
 
 ## 7. 测试
 
-`SerialPortAnsiStripper` 由 19 例单元测试覆盖（§4 各行为均含用例），经 `npm test` 运行，当前全部通过；用例清单见 `doc/Test/开发测试体系.md` §6.1。
-
-## 8. 演进路线
-
-- **已实现：行缓冲式改造**——契约与 19 例用例见 `doc/Test/开发测试体系.md` §6.1，LogRecorder / AgentBridge 已联动（调用 `process`、断开 `flush` 收尾）；
-- **待评估**：OSC 参数集扩展（含空格等字符的正则修订，消除 #5 前缀吞食）；
-- **关联 M3-P3**：分帧 Parser、不可见字符可视化等新增数据处理类落位于本目录，沿用「`process` / `flush` 行缓冲」的契约模式。
+`SerialPortAnsiStripper` 由 21 例单元测试覆盖（§4 各行为均含用例），经 `npm test` 运行，当前全部通过；用例清单见 `doc/Test/开发测试体系.md` §6.1。

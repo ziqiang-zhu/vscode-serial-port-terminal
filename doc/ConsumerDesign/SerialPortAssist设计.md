@@ -1,6 +1,6 @@
 # SerialPortAssist（串口助手）设计
 
-> 状态：已实现（产品 1.6.0–1.6.10）｜ 目录：`src/SerialPortConsumer/SerialPortAssist/` ｜ 规范：[SerialPortConsumer设计.md](SerialPortConsumer设计.md) ｜ 上位文档：[../总体架构.md](../总体架构.md) ｜ 关联：[SerialPortAgentBridge设计.md](SerialPortAgentBridge设计.md)、[SerialPortLogRecorder设计.md](SerialPortLogRecorder设计.md)、[SerialPortMacroSender设计.md](SerialPortMacroSender设计.md)
+> 状态：已实现（产品 1.6.0–1.6.17）｜ 目录：`src/SerialPortConsumer/SerialPortAssist/` ｜ 规范：[SerialPortConsumer设计.md](SerialPortConsumer设计.md) ｜ 上位文档：[../总体架构.md](../总体架构.md) ｜ 关联：[SerialPortAgentBridge设计.md](SerialPortAgentBridge设计.md)、[SerialPortLogRecorder设计.md](SerialPortLogRecorder设计.md)、[SerialPortMacroSender设计.md](SerialPortMacroSender设计.md)
 
 ## 1. 定位（需求来源：2026-11-07 用户需求；2026-11-23 设计定稿）
 
@@ -173,8 +173,9 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 | `init` | `{path}` | 页 `ready` 时一次（页重载后同样适用） |
 | `append` | `{entries: [{seq, ts, dir, bytes}]}` | 100ms 批刷 |
 | `state` | `{connection, truncated, recording, file?, bridge: {active}, seq: {active}}` | 状态变化（变更检测后才推送） |
+| `sendError` | `{reason: 'odd-length' \| 'invalid-char'}` | 发送校验失败（宿主侧 HEX 解析失败时下发，页内发送栏展示对应错误提示） |
 
-`file` 为 `{name, total, index, active, paused}`，未装载文件时缺省。`seq.active` 表示顺序发送是否运行中。
+`file` 为 `{name, total, index, active, paused}`，未装载文件时缺省。`seq.active` 表示顺序发送是否运行中。当前版本宿主虽下发 `init` 与 `state.truncated`，但页脚本未消费（页内截断计数由页端自维护）。
 
 - 页 → 宿主：`ready`（页就绪/重载握手，宿主回 `init` + 全量重放）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop` / `seqSend` / `seqStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1）；
 - 断开后（`state.connection` 转入 `closed`）：页内横幅提示「已断开」，并禁用发送区、记录与桥开关、文件选择与三个操作按钮、间隔输入框、全部槽控件与顺序发送控件，槽循环按钮与顺序发送按钮文案复位；面板保留可回看。
