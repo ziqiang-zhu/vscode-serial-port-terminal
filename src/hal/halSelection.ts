@@ -6,6 +6,7 @@ import { LinuxShellProfile } from './SerialPortHalVirtual/LinuxShellProfile';
 import { ReplayProfile } from './SerialPortHalVirtual/ReplayProfile';
 import { UBootShellProfile } from './SerialPortHalVirtual/UBootShellProfile';
 import { SerialPortHalVirtual } from './SerialPortHalVirtual/SerialPortHalVirtual';
+import { DEFAULT_SESSION_PORT_TTL_MS, SessionPortOptions, createSessionPortProvider } from './sessionPorts';
 
 // 编译期开关：源码字面量恒为 false（发布就绪状态，永不手动修改）；测试构建由
 // scripts/build.js 经环境变量 USE_VIRTUAL_HAL 在产物级注入 true。三种编译形态
@@ -36,8 +37,11 @@ export function createVirtualHal(enabled: boolean): SerialPortHalVirtual | undef
 }
 
 // 测试构建：混排路由（真实 + 虚拟共存，VCOM- 前缀归虚拟）；生产构建：纯真实 HAL。
-export function createSerialPortHal(virtualHal: SerialPortHalVirtual | undefined): SerialPortHal {
-  return virtualHal
-    ? new SerialPortHalComposite(new SerialPortHalImpl(), virtualHal)
-    : new SerialPortHalImpl();
+// sessionPorts 携带会话串口检测开关与缓存有效期，由 extension.ts 激活期读取设置后传入。
+export function createSerialPortHal(
+  virtualHal: SerialPortHalVirtual | undefined,
+  sessionPorts: SessionPortOptions = { enabled: true, ttlMs: DEFAULT_SESSION_PORT_TTL_MS }
+): SerialPortHal {
+  const realHal = new SerialPortHalImpl(createSessionPortProvider(sessionPorts));
+  return virtualHal ? new SerialPortHalComposite(realHal, virtualHal) : realHal;
 }

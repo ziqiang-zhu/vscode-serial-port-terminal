@@ -22,11 +22,20 @@ export function activate(context: vscode.ExtensionContext) {
   // F5 开发与集成测试现状；产品构建按设置——激活期一次性读取，修改后重启扩展
   // 宿主或重启 VS Code 生效（有意不监听配置变更）。Restart Extension Host 不清空
   // 窗口 context key，必须双向显式 setContext，防止上次会话的残留值。
-  const virtualEnabled = USE_VIRTUAL_HAL ||
-    vscode.workspace.getConfiguration('serialPortTerminal').get<boolean>('virtualConsole', false);
+  const config = vscode.workspace.getConfiguration('serialPortTerminal');
+  const virtualEnabled = USE_VIRTUAL_HAL || config.get<boolean>('virtualConsole', false);
   void vscode.commands.executeCommand('setContext', CONTEXT_VIRTUAL_CONSOLE, virtualEnabled);
   const virtualHal = createVirtualHal(virtualEnabled);
-  const hal = createSerialPortHal(virtualHal);
+  // 会话串口检测：开关与缓存有效期均在激活期一次性读取，修改后重启扩展宿主或 VS Code 生效；
+  // 有效期钳制为正整数秒，防手改 settings.json 越界。
+  const rawSessionPortInterval = config.get<number>('sessionPortPollingInterval', 30);
+  const sessionPortTtlMs = (Number.isFinite(rawSessionPortInterval)
+    ? Math.max(1, Math.floor(rawSessionPortInterval))
+    : 30) * 1000;
+  const hal = createSerialPortHal(virtualHal, {
+    enabled: config.get<boolean>('sessionPortEnabled', false),
+    ttlMs: sessionPortTtlMs,
+  });
   const detector = new SerialPortDeviceDetector(hal, context);
   context.subscriptions.push(detector);
   // 主 Consumer 工厂（串口助手设计 §4）：按连接模式选型——terminal 为缺省主

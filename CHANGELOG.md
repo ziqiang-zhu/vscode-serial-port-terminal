@@ -2,6 +2,12 @@
 
 > 🇬🇧 [English](CHANGELOG.en.md)
 
+## [1.6.18]
+
+### 新增
+- 新增 Windows 会话串口枚举支持（如 Citrix 重定向端口）：在 Windows 上经 PowerShell 调用系统接口 `QueryDosDeviceW` 发现非即插即用的会话级 COM 端口，与系统串口按路径去重合并（即插即用优先），Citrix 端口展示厂商标签 `Citrix`，打开与收发沿用现有路径
+- 新增设置 `serialPortTerminal.sessionPortEnabled`（默认关闭）控制功能开关，新增 `serialPortTerminal.sessionPortPollingInterval`（默认 30 秒，范围 1–3600）控制轮询缓存有效期；设备列表手动刷新立即重新查询，两项设置均在重启扩展宿主或重启 VS Code 后生效
+
 ## [1.6.17]
 
 ### 修复

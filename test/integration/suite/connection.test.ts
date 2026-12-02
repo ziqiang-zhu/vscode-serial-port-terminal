@@ -245,4 +245,17 @@ describe('连接生命周期（自装配）', () => {
       detector.dispose();
     }
   });
+
+  // 契约（doc/Hal/SerialPortHalImpl实现.md §3.5）：freshSessionPorts 在扩展宿主内
+  // 走真实 PowerShell 会话端口查询（Windows 环境派生真实进程），仅验证不抛错与
+  // 返回形状——设备数量与命名随环境而定。
+  it('#13 lists devices with freshSessionPorts without error in the extension host', async () => {
+    const hal = new SerialPortHalImpl();
+    const devices = await hal.listDevices({ freshSessionPorts: true });
+    assert.ok(Array.isArray(devices));
+    for (const device of devices) {
+      assert.equal(typeof device.path, 'string');
+      assert.ok(device.path.length > 0);
+    }
+  });
 });

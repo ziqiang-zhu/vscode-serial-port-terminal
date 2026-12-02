@@ -24,6 +24,8 @@
   "serialPortTerminal.configuration.title": "Serial Port Terminal",
   "serialPortTerminal.pollingInterval.description": "Hot-plug polling interval in seconds.",
   "serialPortTerminal.hotPlugEnabled.description": "Enable hot-plug detection (periodic polling of serial devices).",
+  "serialPortTerminal.sessionPortEnabled.description": "Detect Windows session COM ports (such as Citrix redirected ports) and list them as serial devices. Takes effect after restarting the extension host or restarting VS Code.",
+  "serialPortTerminal.sessionPortPollingInterval.description": "Cache lifetime in seconds for Windows session COM ports, range 1-3600. Only used when sessionPortEnabled is on. Takes effect after restarting the extension host or restarting VS Code.",
   "serialPortTerminal.logDirectory.description": "Directory for saved logs. Leave empty to use the default (Documents/SerialPortTerminal/Log).",
   "serialPortTerminal.logFilenameTemplate.description": "Template for log filenames. Placeholders: {device} (device name), {YYYY} year, {MM} month, {DD} day, {HH} hour, {mm} minute, {ss} second.",
   "serialPortTerminal.logFilenameTemplate.patternError": "Filename cannot contain any of these characters: \\ / : * ? \" < > |",

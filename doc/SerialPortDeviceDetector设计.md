@@ -55,6 +55,8 @@ classDiagram
 
 身份计算结果与来源等级一并编码（`serial:` / `vid-pid-loc:` / `path:` 前缀），无需单独的等级字段即可判断键的可信度。
 
+会话端口（见 [SerialPortHal设计.md](Hal/SerialPortHal设计.md) §3.5）与主板串口、蓝牙串口等非 USB 端口没有序列号和 USB 信息，身份恒为第三级 `path:`，随端口号变化。
+
 ### 4.2 身份变化检测
 
 Detector 以 path 为键维护模型列表，每次扫描对同路径设备做身份比对，检测到身份变化即按「旧 removed + 新 added」处理：
@@ -91,6 +93,7 @@ stateDiagram-v2
 - 新增 → 创建 `SerialPortDeviceImpl` 并发布 added；
 - 消失 → 移除模型并发布 removed（其连接状态随模型作废）；
 - 同路径身份变化 → 视为"旧设备 removed + 新设备 added"（见 4.2）；
+- `listDevices()` 的结果可能包含会话端口（见 [SerialPortHal设计.md](Hal/SerialPortHal设计.md) §3.5）。轮询扫描不带参数，使用会话端口缓存；手动刷新传入 `freshSessionPorts` 等待重新查询，刷新后立即反映会话端口的变化。轮询下会话端口的出现与消失沿用同一套快照对比，检测滞后最多为缓存有效期、轮询周期与查询耗时之和；
 - 对比结果经一次事件发布 `{ added, removed }`；同路径身份变化时 removed 与 added 各含一个 **path 相同**的模型（旧模型在 removed、新模型在 added），以 path 为键的订阅方必须**先处理 removed、再处理 added**，否则同键"先增后删"会把新条目误删，见 [SerialPortDeviceManagerTreeView设计.md](SerialPortDeviceManagerTreeView设计.md) §5「设备增删」；
 - 轮询启停由外部（视图可见性）驱动，Detector 暴露 `start()` / `stop()`。
 

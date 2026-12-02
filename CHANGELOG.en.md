@@ -2,6 +2,12 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.6.18]
+
+### Added
+- Added Windows session COM port detection (such as Citrix redirected ports): on Windows, queries `QueryDosDeviceW` via PowerShell to discover non-PnP session-level COM ports, merges and deduplicates them by path with PnP devices (PnP takes precedence), labels Citrix ports as `Citrix`, and opens them through the existing serial path
+- Added `serialPortTerminal.sessionPortEnabled` (off by default) to enable the feature and `serialPortTerminal.sessionPortPollingInterval` (default 30 seconds, range 1–3600) for polling cache lifetime; manually refreshing the device list queries immediately, and both settings take effect after restarting the extension host or restarting VS Code
+
 ## [1.6.17]
 
 ### Fixed

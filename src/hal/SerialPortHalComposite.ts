@@ -1,4 +1,4 @@
-import { SerialPortHal, SerialPortHandle, SerialPortInfo, SerialPortOpenOptions } from './SerialPortHal';
+import { ListDevicesOptions, SerialPortHal, SerialPortHandle, SerialPortInfo, SerialPortOpenOptions } from './SerialPortHal';
 
 // 虚拟设备路径统一前缀（真实设备命名为 COM* / tty* / dev/*，无冲突，见规划 §5）。
 export const VIRTUAL_PORT_PREFIX = 'VCOM-';
@@ -16,8 +16,11 @@ export class SerialPortHalComposite implements SerialPortHal {
   ) {}
 
   // 并集枚举，真实在前：设备树中真实设备不因虚拟注册集变化而跳动。
-  async listDevices(): Promise<SerialPortInfo[]> {
-    const [realDevices, virtualDevices] = await Promise.all([this.real.listDevices(), this.virtual.listDevices()]);
+  async listDevices(options?: ListDevicesOptions): Promise<SerialPortInfo[]> {
+    const [realDevices, virtualDevices] = await Promise.all([
+      this.real.listDevices(options),
+      this.virtual.listDevices(options),
+    ]);
     return [...realDevices, ...virtualDevices];
   }
 

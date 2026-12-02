@@ -24,7 +24,7 @@
 
 ## ✨ Features
 
-- 🔌 **Device management** — activity bar entry listing system serial devices with manufacturer info, hover details, and connection status
+- 🔌 **Device management** — activity bar entry listing system serial devices, with optional detection of Windows session-mapped COM ports (such as Citrix redirected ports, off by default) with manufacturer info, hover details, and connection status
 - 🔄 **Hot-plug detection** — periodic scan (configurable interval, can be disabled); devices are added/removed automatically
 - 🚦 **Connection status** — disconnected / connecting / connected with visual feedback; failures roll back and show the cause
 - 🖥️ **Built-in terminal** — based on the VS Code Pseudoterminal; data is shown as-is, type and press Enter to send
@@ -152,6 +152,8 @@ The following commands operate in the "Commands / Macros" view, triggered via th
 | Setting | Default | Description |
 |---|---|---|
 | `serialPortTerminal.hotPlugEnabled` | `true` | Enable hot-plug detection |
+| `serialPortTerminal.sessionPortEnabled` | `false` | Detect Windows session COM ports (such as Citrix redirected ports) and list them as serial devices; takes effect after restarting the extension host or restarting VS Code |
+| `serialPortTerminal.sessionPortPollingInterval` | `30` | Cache lifetime in seconds for Windows session COM ports, range 1-3600; only used when sessionPortEnabled is on, takes effect after restarting the extension host or restarting VS Code |
 | `serialPortTerminal.pollingInterval` | `2` | Polling interval in seconds, range 1–15 |
 | `serialPortTerminal.baudRates` | 8 common baud rates | Baud rates offered in the manual configuration picker |
 | `serialPortTerminal.frameFormats` | 10 common combos | Frame formats (data bits-parity-stop bits) offered in the manual configuration picker |

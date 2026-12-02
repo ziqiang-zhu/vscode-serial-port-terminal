@@ -25,7 +25,11 @@ export interface SerialPortHandle {
   onError(listener: (error: Error) => void): void;
 }
 
+export interface ListDevicesOptions {
+  freshSessionPorts?: boolean;
+}
+
 export interface SerialPortHal {
-  listDevices(): Promise<SerialPortInfo[]>;
+  listDevices(options?: ListDevicesOptions): Promise<SerialPortInfo[]>;
   openPort(options: SerialPortOpenOptions): Promise<SerialPortHandle>;
 }

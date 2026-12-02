@@ -66,7 +66,8 @@ export class SerialPortDeviceManagerTreeView implements vscode.TreeDataProvider<
 
     context.subscriptions.push(
       vscode.commands.registerCommand('serialPortDeviceList.refresh', () => {
-        void detector.scan();
+        // 手动刷新：强制重查会话端口（轮询走缓存）。
+        void detector.scan(false, true);
       })
     );
     context.subscriptions.push(

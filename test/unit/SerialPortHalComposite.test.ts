@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SerialPortHal, SerialPortHandle, SerialPortInfo, SerialPortOpenOptions } from '../../src/hal/SerialPortHal';
+import { ListDevicesOptions, SerialPortHal, SerialPortHandle, SerialPortInfo, SerialPortOpenOptions } from '../../src/hal/SerialPortHal';
 import { SerialPortHalComposite } from '../../src/hal/SerialPortHalComposite';
 import { SerialPortHalVirtual } from '../../src/hal/SerialPortHalVirtual/SerialPortHalVirtual';
 import { VirtualPortHandle } from '../../src/hal/SerialPortHalVirtual/VirtualPortHandle';
@@ -12,11 +12,15 @@ import { VirtualPortHandle } from '../../src/hal/SerialPortHalVirtual/VirtualPor
 // 不命中前缀。真实侧以桩注入（构造注入接口，不依赖 serialport），虚拟侧用真实虚拟 HAL。
 const realInfo = (path: string): SerialPortInfo => ({ path, manufacturer: 'RealHardware' });
 
-// 真实 HAL 桩：枚举返回预置清单，打开仅接受清单内路径（报错语义同 SerialPortHalImpl）。
+// 真实 HAL 桩：枚举返回预置清单（记录收到的 options 供透传断言），打开仅接受
+// 清单内路径（报错语义同 SerialPortHalImpl）。
 class StubRealHal implements SerialPortHal {
+  readonly receivedListOptions: (ListDevicesOptions | undefined)[] = [];
+
   constructor(private readonly devices: SerialPortInfo[]) {}
 
-  listDevices(): Promise<SerialPortInfo[]> {
+  listDevices(options?: ListDevicesOptions): Promise<SerialPortInfo[]> {
+    this.receivedListOptions.push(options);
     return Promise.resolve(this.devices);
   }
 
@@ -103,5 +107,16 @@ describe('SerialPortHalComposite 混排路由（P4）', () => {
   it('#18 keeps the prefix boundary strict: VCOMX is not a virtual path', async () => {
     const { composite } = makeComposite();
     await assert.rejects(() => composite.openPort(openOptions('VCOMX')), /Real port not found: VCOMX/);
+  });
+
+  // 契约（doc/Hal/SerialPortHalImpl实现.md §3.1）：listDevices 的 options 原样
+  // 透传真实 HAL（freshSessionPorts 由真实侧消费，虚拟侧无会话端口概念）。
+  it('#19 forwards listDevices options to the real HAL', async () => {
+    const virtual = new SerialPortHalVirtual();
+    const real = new StubRealHal([realInfo('COM3')]);
+    const composite = new SerialPortHalComposite(real, virtual);
+    await composite.listDevices({ freshSessionPorts: true });
+    await composite.listDevices();
+    assert.deepEqual(real.receivedListOptions, [{ freshSessionPorts: true }, undefined]);
   });
 });

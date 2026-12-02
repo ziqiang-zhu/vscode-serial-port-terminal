@@ -24,7 +24,7 @@
 
 ## ✨ 功能
 
-- 🔌 **设备管理** —— 活动栏入口，列出系统串口设备，展示厂商信息、悬停详情与连接状态
+- 🔌 **设备管理** —— 活动栏入口，列出系统串口，可选检测 Windows 远程会话映射串口（如 Citrix 重定向端口，默认关闭），展示厂商信息、悬停详情与连接状态
 - 🔄 **热插拔侦测** —— 周期性扫描，设备插入/拔除自动增删列表，轮询间隔可配置，可关闭侦测
 - 🚦 **连接状态** —— 未连接 / 连接中 / 已连接三态，带视觉反馈，打开失败自动回滚并提示原因
 - 🖥️ **内置终端** —— 基于 VS Code Pseudoterminal，数据原样显示，键入回车即发送
@@ -150,6 +150,8 @@
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
 | `serialPortTerminal.hotPlugEnabled` | `true` | 是否启用热插拔侦测 |
+| `serialPortTerminal.sessionPortEnabled` | `false` | 检测 Windows 会话串口（如 Citrix 重定向端口）并列入串口设备列表，修改后重启扩展宿主或重启 VS Code 生效 |
+| `serialPortTerminal.sessionPortPollingInterval` | `30` | Windows 会话串口的缓存有效期（秒），范围 1–3600，仅在启用会话串口检测时生效，修改后重启扩展宿主或重启 VS Code 生效 |
 | `serialPortTerminal.pollingInterval` | `2` | 轮询间隔（秒），范围 1–15 |
 | `serialPortTerminal.baudRates` | 8 个常用波特率 | 手动配置时可选的波特率列表 |
 | `serialPortTerminal.frameFormats` | 10 个常用组合 | 手动配置时可选的帧格式（数据位-校验-停止位）列表 |

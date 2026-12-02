@@ -1,7 +1,7 @@
 
 # SerialPortHalImpl 实现
 
-> 目录：`src/hal/SerialPortHalImpl.ts` ｜ 契约：[SerialPortHal设计.md](SerialPortHal设计.md)
+> 目录：`src/hal/SerialPortHalImpl.ts`、`src/hal/sessionPorts.ts` ｜ 契约：[SerialPortHal设计.md](SerialPortHal设计.md)
 
 ## 1. 定位
 
@@ -11,18 +11,23 @@ SerialPortHal 接口的 serialport 实现。全项目**唯一** import 'serialpo
 
 - 依赖 `serialport` ^13（原生模块，C++ binding，bindings-cpp）；
 - 原生模块在 VS Code 扩展宿主中的风险：`NODE_MODULE_VERSION` 不匹配、平台加载失败、构造/打开失败。上述风险的处理与将来替换后端，均收口在本文件。
+- 会话端口枚举依赖 Windows PowerShell（`powershell.exe`）及其内置的 C# 编译器：查询脚本经 `Add-Type` 声明并调用系统接口 `QueryDosDeviceW`。系统工具 `chgport.exe` 在无控制台的进程里调用时不返回，不能作为数据源。派生进程的开销与 PowerShell 被策略阻止的风险在 3.5 收口。
 
 ## 3. 实现要点
 
 ### 3.1 枚举：listDevices
 
 ```ts
-listDevices(): Promise<SerialPortInfo[]> {
-  return SerialPort.list();
+async listDevices(options?: { freshSessionPorts?: boolean }): Promise<SerialPortInfo[]> {
+  const listed = await SerialPort.list();
+  const sessionPorts = options?.freshSessionPorts
+    ? await this.sessionPorts.refresh()
+    : this.sessionPorts.get();
+  return mergeSessionPorts(listed, sessionPorts);
 }
 ```
 
-直通底层。serialport 的 `PortInfo` 与 HAL 的 `SerialPortInfo` 字段一一对应，无需转换；`exactOptionalPropertyTypes` 下的兼容性由接口的可选字段声明方式保证（见 SerialPortHal设计.md 3.1）。
+底层 `SerialPort.list()` 只覆盖 Ports 设备类下的即插即用设备，会话端口由 `SessionPortProvider` 提供，两者合并后返回，契约见 SerialPortHal设计.md 3.5。轮询不带参数，使用缓存；手动刷新传入 `freshSessionPorts`，等待一次新的查询。serialport 的 `PortInfo` 与 HAL 的 `SerialPortInfo` 字段一一对应，无需转换；`exactOptionalPropertyTypes` 下的兼容性由接口的可选字段声明方式保证（见 SerialPortHal设计.md 3.1）。
 
 ### 3.2 打开：openPort
 
@@ -74,6 +79,50 @@ class SerialPortHandleImpl implements SerialPortHandle {
 - **close 的 Promise 化**：底层 close 为回调式，Promise 化后销毁流程可 `await` 清理完成。关闭错误有意忽略（尽力而为语义：销毁路径不值得为关闭失败报错）；
 - **write 直通并返回背压信号**：`write` 返回底层 `write` 的背压布尔值（`false` = 缓冲满）；`onDrain` 透传 drain 事件；发送错误仍以 'error' 事件浮现，经 `onError` 订阅者处理。
 
+### 3.5 会话端口枚举：sessionPorts.ts
+
+`src/hal/sessionPorts.ts` 集中会话端口的查询脚本、解析、识别、合并与缓存。它只依赖 Node 内建模块，不 import `vscode` 与第三方包，可直接单测。
+
+**数据源**：会话的设备名映射只能经系统接口 `QueryDosDeviceW` 读取，Node 没有对应 API，因此启动 PowerShell，用 `Add-Type` 声明该接口并调用。查询脚本固定为下面这段，以 `-NoProfile -ExecutionPolicy Bypass -Command` 传入：
+
+```powershell
+Add-Type -Name N -Namespace P -MemberDefinition '[DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern uint QueryDosDeviceW(string n, [Out] char[] b, int s);'
+$b = New-Object char[] 65536
+$n = [P.N]::QueryDosDeviceW([NullString]::Value, $b, $b.Length)
+$names = (-join $b).Split([char]0) | Where-Object { $_ -match "^COM\d+$" } | Sort-Object
+foreach ($name in $names) { $t = New-Object char[] 1024; [void][P.N]::QueryDosDeviceW($name, $t, $t.Length); $name + " = " + ((-join $t).Split([char]0))[0] }
+```
+
+脚本里有两处写法由接口的语义决定：枚举全部设备名须传空指针，而 PowerShell 把 `$null` 传给字符串参数时会变成空字符串，所以用 `[NullString]::Value`；返回值是以空字符分隔的字符串列表，`StringBuilder` 封送时在第一个空字符处截断，所以缓冲用 `char[]`。
+
+输出每行一条映射，形如 `COM11 = \DEVICE\PICASERIALREDIRECTOR\COM11\1\CLIENTPORT:COM11:`，左侧是会话内的 COM 名，右侧是 NT 设备名。
+
+| 函数 | 职责 |
+|---|---|
+| `buildSessionPortScript()` | 返回上面的查询脚本，是脚本文本的唯一出处 |
+| `parseSessionPorts(output)` | 逐行解析 `名称 = 目标`，只保留 `COM` 加数字的名称并统一为大写；无法解析的行忽略 |
+| `sessionPortManufacturer(target)` | 映射目标含 `PICASERIALREDIRECTOR` 时返回 `Citrix`，否则返回 `undefined` |
+| `mergeSessionPorts(listed, sessionPorts)` | 按 `path` 大写比较去重，`listed` 优先；追加条目含 `path`、`manufacturer` 与 `pnpId`（映射目标） |
+| `SessionPortProvider.get()` | 同步返回缓存的会话端口（`SessionPort[]`，每项含 `path` 与映射目标 `target`），缓存过期时在后台发起查询 |
+| `SessionPortProvider.refresh()` | 立即发起查询并等待结果，供手动刷新使用 |
+
+`SessionPortProvider` 的刷新与降级规则，常量 `SESSION_PORT_QUERY_TIMEOUT_MS = 10000`，开关 `enabled` 与缓存有效期 `ttlMs` 由构造参数传入：
+
+| 情形 | 行为 |
+|---|---|
+| 开关关闭、非 Windows 平台，或缓存有效期非正 | 功能关闭，`get()` 与 `refresh()` 恒返回空数组，不发起查询 |
+| 尚无缓存 | `get()` 发起后台查询并返回空数组，查询完成后下次调用可见 |
+| 缓存未过期 | `get()` 直接返回缓存 |
+| 缓存已过期 | `get()` 返回旧缓存并在后台刷新；同一时刻至多一个查询在途 |
+| 手动刷新 | `refresh()` 等待一次新的查询并返回其结果，缓存随之更新 |
+| 查询失败且错误码为 `ENOENT` | PowerShell 不存在，停用至下次扩展激活，恒返回空数组 |
+| 其他查询失败（超时、非零退出） | 按空结果缓存一个有效期，到期后重试 |
+| 任一查询失败 | 记一条 `console.warn`，同一错误信息只记一次 |
+
+构造参数 `enabled`、`query`（返回命令输出的 Promise）、`platform`、`ttlMs`、`now` 全部可注入：单测注入替身，不派生真实进程。工厂 `createSessionPortProvider({ enabled, ttlMs })` 组装默认实现，用 `node:child_process` 的 `execFile` 执行 `powershell.exe`，隐藏窗口。
+
+装配：`extension.ts` 在激活时读取设置 `serialPortTerminal.sessionPortEnabled`（缺省关闭）与 `serialPortTerminal.sessionPortPollingInterval`（秒，缺省 30，最小 1），组成 `{ enabled, ttlMs }` 经 `halSelection` 传入 `SerialPortHalImpl`；Detector 轮询调用 `listDevices()`，手动刷新调用 `listDevices({ freshSessionPorts: true })`。
+
 ## 4. 组件结构
 
 ```mermaid
@@ -81,6 +130,12 @@ classDiagram
     class SerialPortHalImpl {
         +listDevices()
         +openPort(options)
+    }
+    class SessionPortProvider {
+        +get(): SessionPort[]
+        +refresh(): Promise~SessionPort[]~
+        -cache: SessionPort[]
+        -fetchedAt: number
     }
     class SerialPortHandleImpl {
         +close()
@@ -92,6 +147,7 @@ classDiagram
     }
     SerialPortHalImpl ..> SerialPortHandleImpl : 创建
     SerialPortHandleImpl --> SerialPort : 包装
+    SerialPortHalImpl --> SessionPortProvider : 持有
     SerialPortHalImpl ..|> SerialPortHal : 实现
     SerialPortHandleImpl ..|> SerialPortHandle : 实现
 ```
@@ -103,3 +159,6 @@ classDiagram
 | 打开失败原因未归一化 | 底层 Error 原样透传 | 在 reject 路径按 `error.message` 特征归类（ENOENT / EACCES / EBUSY 等），满足契约 3.4 的"明确原因"要求 |
 | write 背压信号未消费 | 句柄已暴露 `write(): boolean` 与 `onDrain`，但当前 Consumer 未使用 | 数据泵送类 Consumer 落地时实现「缓冲 + 等 drain」的完整背压处理 |
 | close 错误不可见 | 销毁路径有意忽略 | 可加 debug 级日志，避免"关闭失败导致端口泄漏"不可观测 |
+| 会话端口检测有滞后 | 轮询使用缓存，缺省 30 秒过期，过期后在后台刷新 | 手动刷新立即重新查询；缩短有效期会提高 PowerShell 的启动频率，维持 30 秒 |
+| 每次刷新启动 PowerShell | 实测一次查询约 0.7 秒，含一次 C# 编译；只在缓存过期与手动刷新时发生 | 不需要时关闭设置 `sessionPortEnabled` |
+| 依赖 PowerShell 执行策略 | 受限制的语言模式或应用控制策略会阻止 `Add-Type`，此时得到空结果并记一条告警 | 按现场策略放宽，或用设置关闭该功能 |

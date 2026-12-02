@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 
-import { SerialPortHal, SerialPortInfo, SerialPortOpenOptions } from '../../src/hal/SerialPortHal';
+import { ListDevicesOptions, SerialPortHal, SerialPortInfo, SerialPortOpenOptions } from '../../src/hal/SerialPortHal';
 import { SerialPortDeviceDetector } from '../../src/SerialPortDeviceDetector/SerialPortDeviceDetector';
 
 // 契约（doc/Test/开发测试体系.md §6.11）：扫描失败提示去重——轮询扫描
@@ -159,5 +159,24 @@ describe('SerialPortDeviceDetector（扫描失败提示去重）', () => {
         subscription.dispose();
       }
     }
+  });
+
+  // 契约（doc/Hal/SerialPortHalImpl实现.md §3.1/§3.5）：freshSessionPorts 仅设备树
+  // 手动刷新传入（强制重查会话端口），轮询与初始扫描不带参数——会话端口走缓存。
+  it('#8 passes freshSessionPorts only on manual refresh', async () => {
+    const received: (ListDevicesOptions | undefined)[] = [];
+    const hal: SerialPortHal = {
+      listDevices: (options?: ListDevicesOptions) => {
+        received.push(options);
+        return Promise.resolve<SerialPortInfo[]>([{ path: 'COM3' }]);
+      },
+      openPort: (_options: SerialPortOpenOptions) => Promise.reject(new Error('not used')),
+    };
+    const detector = createDetector(hal);
+    await detector.scan(true);
+    await detector.scan();
+    await detector.scan(false, true);
+    assert.deepEqual(received, [undefined, undefined, { freshSessionPorts: true }]);
+    detector.dispose();
   });
 });

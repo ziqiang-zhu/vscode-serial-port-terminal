@@ -28,8 +28,8 @@ HAL（Hardware Abstraction Layer，硬件抽象层）封装串口底层库，向
 | `productId` | 否 | 产品 ID，与 vendorId 组合标识型号 |
 | `serialNumber` | 否 | 序列号，身份退化链的首选来源；廉价转接器可能为空或全 0，**必须**由消费方判空判零 |
 | `locationId` | 否 | USB 物理位置，无序列号时区分同型号多台设备的次优来源 |
-| `manufacturer` | 否 | 厂商名，仅用于展示 |
-| `pnpId` | 否 | 即插即用 ID，当前未参与任何逻辑，预留 |
+| `manufacturer` | 否 | 厂商名，仅用于展示；会话端口取可识别的供应商标签，见 3.5 |
+| `pnpId` | 否 | 即插即用 ID；会话端口存放其设备名映射目标，见 3.5。不参与任何逻辑 |
 
 可选字段统一声明为 `?: string | undefined`：项目开启 `exactOptionalPropertyTypes`，底层库声明文件中的可选字段被解释为 `string | undefined`，显式联合声明保证赋值兼容；消费方一律以 `|| 'Unknown'` 兜底（"Unknown 为空标记"原则，见 SerialPortDeviceDetector设计.md）。
 
@@ -65,14 +65,35 @@ HAL（Hardware Abstraction Layer，硬件抽象层）封装串口底层库，向
 
 | 成员 | 契约 |
 |---|---|
-| `listDevices(): Promise<SerialPortInfo[]>` | 枚举当前在线设备，返回快照。Detector 的轮询与手动扫描均调用它 |
+| `listDevices(options?): Promise<SerialPortInfo[]>` | 枚举当前在线设备，返回快照，结果为即插即用设备与会话端口的合并，见 3.5。`options.freshSessionPorts` 为 true 时等待会话端口重新查询完成，手动刷新使用；缺省直接返回缓存，轮询使用 |
 | `openPort(options): Promise<SerialPortHandle>` | 打开串口。成功 resolve 句柄；失败 reject，错误**必须**携带可向用户展示的明确原因（不存在/占用/权限/参数错误） |
+
+### 3.5 枚举来源与会话端口
+
+`listDevices()` 的结果由两类来源合并而成：
+
+- **即插即用设备**：底层串口库枚举的 Ports 设备类设备，带 USB 厂商、产品与序列号信息；
+- **会话端口**：以会话级设备名映射形式存在的 COM 端口。远程会话把客户端串口重定向进当前登录会话时，端口以这种形式出现，不是即插即用设备节点，底层串口库的枚举看不到它们。
+
+合并契约：
+
+| 规则 | 约定 |
+|---|---|
+| 去重 | 按 `path` 比较，大小写不敏感；两类来源都有的端口以即插即用设备的信息为准 |
+| 顺序 | 即插即用设备在前，会话端口按映射表顺序在后 |
+| 会话端口条目 | `path` 为 COM 名；`pnpId` 为设备名映射目标；`manufacturer` 在映射目标可识别时取供应商标签，否则缺省；其余字段缺省。身份因此落在 `path:` 级，见 [SerialPortDeviceDetector设计.md](../SerialPortDeviceDetector设计.md) §4.1 |
+| 新鲜度 | 会话端口带缓存，有效期由设置 `serialPortTerminal.sessionPortPollingInterval` 决定，缺省 30 秒，允许 1–3600 秒。轮询直接使用缓存，缓存过期后在后台刷新，`listDevices()` 不等待查询；手动刷新传入 `freshSessionPorts` 等待新结果。会话端口的出现与消失相对即插即用设备有滞后，上界为缓存有效期、轮询周期与查询耗时之和 |
+| 可用性 | 会话端口由设置 `serialPortTerminal.sessionPortEnabled` 开关，缺省关闭，仅 Windows 生效；关闭或其他平台上 `listDevices()` 等同即插即用设备的枚举结果。查询经 PowerShell 调用系统接口完成，PowerShell 不可用或被策略阻止时降级为无会话端口，既不影响即插即用设备的枚举，也不使 `listDevices()` 失败。开关与有效期两项设置在扩展激活时读取，修改后重启生效 |
+| 打开 | 与其他 COM 端口相同，经 `openPort({ path })` 打开，没有单独的路径 |
+
+来源合并属于平台细节，收口在实现层：服务层只看到一份 `SerialPortInfo[]`，设备身份链与视图不感知端口来自哪一类来源。
 
 ## 4. 边界
 
 - **不包含**：设备身份计算（设备域）、配置读写（连接域）、状态机（设备域）；
 - **错误归一化**：打开失败归一化为带明确原因的 Error，由连接服务提示与回滚；
-- 实现类（SerialPortHalImpl）是唯一允许 import 底层包的文件。
+- 实现类（SerialPortHalImpl）是唯一允许 import 底层包的文件；
+- **枚举来源**：即插即用设备与会话端口的合并是实现层职责，服务层不区分来源，见 3.5。
 
 ## 5. 组件结构
 
