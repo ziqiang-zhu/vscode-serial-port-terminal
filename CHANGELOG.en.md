@@ -2,6 +2,15 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.0]
+
+### Changed
+- Session COM port detection no longer scans periodically: session ports are queried only on startup, when the device list is refreshed, and when the setting is turned on; polling handles PnP devices only and no longer disconnects an established session port connection on a scan; a failed query keeps the previous result
+- `serialPortTerminal.sessionPortEnabled` now takes effect immediately without restarting the extension host; the `serialPortTerminal.sessionPortPollingInterval` setting is removed
+
+### Added
+- Session port entries carry a source marker: the description shows the vendor label (such as Citrix) or "Session port" when no vendor is recognized, and the hover shows the mapping target
+
 ## [1.6.18]
 
 ### Added

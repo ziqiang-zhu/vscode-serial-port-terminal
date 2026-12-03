@@ -152,8 +152,7 @@ The following commands operate in the "Commands / Macros" view, triggered via th
 | Setting | Default | Description |
 |---|---|---|
 | `serialPortTerminal.hotPlugEnabled` | `true` | Enable hot-plug detection |
-| `serialPortTerminal.sessionPortEnabled` | `false` | Detect Windows session COM ports (such as Citrix redirected ports) and list them as serial devices; takes effect after restarting the extension host or restarting VS Code |
-| `serialPortTerminal.sessionPortPollingInterval` | `30` | Cache lifetime in seconds for Windows session COM ports, range 1-3600; only used when sessionPortEnabled is on, takes effect after restarting the extension host or restarting VS Code |
+| `serialPortTerminal.sessionPortEnabled` | `false` | Detect Windows session COM ports (such as Citrix redirected ports) and list them as serial devices; detected on startup, when the device list is refreshed, and immediately when this setting is turned on |
 | `serialPortTerminal.pollingInterval` | `2` | Polling interval in seconds, range 1–15 |
 | `serialPortTerminal.baudRates` | 8 common baud rates | Baud rates offered in the manual configuration picker |
 | `serialPortTerminal.frameFormats` | 10 common combos | Frame formats (data bits-parity-stop bits) offered in the manual configuration picker |

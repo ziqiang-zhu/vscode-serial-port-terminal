@@ -36,13 +36,13 @@ class SerialPortHandleImpl implements SerialPortHandle {
 export class SerialPortHalImpl implements SerialPortHal {
   constructor(private readonly sessionPorts: SessionPortProvider = createSessionPortProvider()) {}
 
-  // 轮询（不带参数）走会话端口缓存；手动刷新传 freshSessionPorts，等待一次新查询。
+  // 轮询不带参数，只读缓存；启动扫描、手动刷新与开关打开时传入 freshSessionPorts。
   async listDevices(options?: ListDevicesOptions): Promise<SerialPortInfo[]> {
     const listed = await SerialPort.list();
-    const sessionPorts = options?.freshSessionPorts
-      ? await this.sessionPorts.refresh()
-      : this.sessionPorts.get();
-    return mergeSessionPorts(listed, sessionPorts);
+    if (options?.freshSessionPorts) {
+      await this.sessionPorts.refresh();
+    }
+    return mergeSessionPorts(listed, this.sessionPorts.drop(listed.map(info => info.path)));
   }
 
   openPort(options: SerialPortOpenOptions): Promise<SerialPortHandle> {

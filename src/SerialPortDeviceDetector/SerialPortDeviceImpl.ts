@@ -34,12 +34,20 @@ export class SerialPortDeviceImpl implements SerialPortDeviceInterface {
     return this.info.manufacturer || vscode.l10n.t('Unknown');
   }
 
+  get manufacturerName(): string | undefined {
+    return this.info.manufacturer;
+  }
+
   get serialNumber(): string {
     return this.info.serialNumber || vscode.l10n.t('Unknown');
   }
 
   get locationId(): string {
     return this.info.locationId || vscode.l10n.t('Unknown');
+  }
+
+  get sessionTarget(): string | undefined {
+    return this.info.sessionTarget;
   }
 
   get identity(): string {

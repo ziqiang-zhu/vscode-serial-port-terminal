@@ -9,22 +9,16 @@ export interface SessionPort {
   target: string;
 }
 
-export interface SessionPortOptions {
-  enabled: boolean;
-  ttlMs: number;
-}
-
 export type SessionPortQuery = () => Promise<string>;
 
-export interface SessionPortProviderOptions extends SessionPortOptions {
+export interface SessionPortProviderOptions {
   query: SessionPortQuery;
+  enabled?: boolean;
   platform?: NodeJS.Platform;
-  now?: () => number;
   warn?: (message: string) => void;
 }
 
 export const SESSION_PORT_QUERY_TIMEOUT_MS = 10_000;
-export const DEFAULT_SESSION_PORT_TTL_MS = 30_000;
 
 // 脚本两处写法由接口语义决定：枚举全部设备名须传空指针，而 PowerShell 把 $null
 // 传给字符串参数时会降级为空字符串，所以用 [NullString]::Value；返回值以空字符
@@ -73,47 +67,55 @@ export function mergeSessionPorts(listed: SerialPortInfo[], sessionPorts: Sessio
       continue;
     }
     seen.add(path);
+    const info: SerialPortInfo = { path: port.path, sessionTarget: port.target };
     const manufacturer = sessionPortManufacturer(port.target);
-    appended.push(
-      manufacturer === undefined
-        ? { path: port.path, pnpId: port.target }
-        : { path: port.path, pnpId: port.target, manufacturer }
-    );
+    if (manufacturer !== undefined) {
+      info.manufacturer = manufacturer;
+    }
+    appended.push(info);
   }
   return [...listed, ...appended];
 }
 
 export class SessionPortProvider {
   private cache: SessionPort[] = [];
-  // 显式联合 undefined：区分「尚无缓存」与「缓存时刻」（同 SerialPortInfo 约定）。
-  private fetchedAt: number | undefined;
+  private enabled: boolean;
   private inFlight: Promise<void> | undefined;
   private disabled = false;
-  private readonly enabled: boolean;
   private readonly warned = new Set<string>();
   private readonly query: SessionPortQuery;
-  private readonly ttlMs: number;
   private readonly platform: NodeJS.Platform;
-  private readonly now: () => number;
   private readonly warn: (message: string) => void;
 
   constructor(options: SessionPortProviderOptions) {
-    this.enabled = options.enabled;
+    this.enabled = options.enabled ?? false;
     this.query = options.query;
-    this.ttlMs = options.ttlMs;
     this.platform = options.platform ?? process.platform;
-    this.now = options.now ?? Date.now;
     this.warn = options.warn ?? console.warn;
   }
 
-  // 永不阻塞：无缓存与缓存过期都返回旧值（可能为空）并转入后台刷新，轮询路径只读缓存。
+  // 关闭时清空缓存：再次打开后的列表只来自新的查询结果。
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.cache = [];
+    }
+  }
+
+  // 只读缓存，永不查询：轮询调用它，因此轮询不会改变会话端口。
   get(): SessionPort[] {
+    return this.isDisabled() ? [] : [...this.cache];
+  }
+
+  // 与当前即插即用端口同名的条目不保留：一个端口名只对应一个可打开的端口，
+  // 残留的同名条目会在即插即用设备拔出后顶替出现。
+  drop(paths: string[]): SessionPort[] {
     if (this.isDisabled()) {
       return [];
     }
-    const fetchedAt = this.fetchedAt;
-    if (fetchedAt === undefined || this.now() - fetchedAt >= this.ttlMs) {
-      void this.ensureInFlight();
+    if (paths.length > 0) {
+      const names = new Set(paths.map(path => path.toUpperCase()));
+      this.cache = this.cache.filter(port => !names.has(port.path));
     }
     return [...this.cache];
   }
@@ -122,32 +124,28 @@ export class SessionPortProvider {
     if (this.isDisabled()) {
       return Promise.resolve([]);
     }
-    return this.ensureInFlight().then(() => [...this.cache]);
-  }
-
-  // 开关关闭、非 Windows 平台、有效期非正或已因 ENOENT 停用：功能关闭，不发起查询。
-  private isDisabled(): boolean {
-    return !this.enabled || this.disabled || this.platform !== 'win32' || this.ttlMs <= 0;
-  }
-
-  private ensureInFlight(): Promise<void> {
     let running = this.inFlight;
     if (!running) {
       running = this.executeQuery();
       this.inFlight = running;
     }
-    return running;
+    return running.then(() => [...this.cache]);
   }
 
-  // executeQuery 自身不 reject：后台触发（get）没有 await 方，rejection 必须在此消化。
+  // 开关关闭、非 Windows 平台或已因 ENOENT 停用：功能关闭，不发起查询。
+  private isDisabled(): boolean {
+    return !this.enabled || this.disabled || this.platform !== 'win32';
+  }
+
+  // executeQuery 自身不 reject，调用方只拿有效缓存；失败保留上一次结果。
   private async executeQuery(): Promise<void> {
     try {
       const output = await this.query();
+      if (this.isDisabled()) {
+        return;
+      }
       this.cache = parseSessionPorts(output);
-      this.fetchedAt = this.now();
     } catch (error) {
-      this.cache = [];
-      this.fetchedAt = this.now();
       if (isEnoent(error)) {
         this.disabled = true;
       }
@@ -166,12 +164,9 @@ export class SessionPortProvider {
 const isEnoent = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-export function createSessionPortProvider(
-  options: SessionPortOptions = { enabled: true, ttlMs: DEFAULT_SESSION_PORT_TTL_MS }
-): SessionPortProvider {
+export function createSessionPortProvider(enabled = false): SessionPortProvider {
   return new SessionPortProvider({
-    enabled: options.enabled,
-    ttlMs: options.ttlMs,
+    enabled,
     query: () =>
       new Promise<string>((resolve, reject) => {
         execFile(

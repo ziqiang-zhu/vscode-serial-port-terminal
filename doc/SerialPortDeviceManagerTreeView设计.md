@@ -33,7 +33,8 @@ classDiagram
 ```
 
 - **SerialPortDeviceTreeItem 是模型的封装器**：构造时持有 `SerialPortDeviceInterface` 引用；`getTreeItem` 返回前从模型 `status` 同步 contextValue 与图标，保证外观始终反映模型现状；
-- **设备悬浮提示**：展示 Path / VendorID / ProductID / SerialNumber / Manufacturer，缺失字段按「Unknown 为空标记」原则显示；连接时在末尾追加当前连接配置的参数详情；
+- **设备悬浮提示**：展示 Path / VendorID / ProductID / SerialNumber / Manufacturer，缺失字段按「Unknown 为空标记」原则显示；连接时在末尾追加当前连接配置的参数详情；会话端口（HAL 带 `sessionTarget`）追加「映射目标」一行；
+- **会话端口来源标记**：HAL 带 `sessionTarget` 的条目是远程会话映射的端口，副标题为厂商标签（如 `Citrix`），无可识别厂商时显示「会话端口」；即插即用设备副标题为厂商名，缺失时显示 Unknown。一个端口名只有一个条目，同名时以即插即用设备为准；
 - item 列表按 Detector 事件的 added/removed 精确增删，随后 `fire()`；
 - **快捷配置子节点**：设备拥有快捷配置时节点变为可折叠，子节点为各配置项（label = 名称、description = 参数摘要、tooltip = 完整参数），渲染时查询 ConfigStore，见 [SerialPortQuickConfig设计.md](SerialPortQuickConfig设计.md) §7；当前连接的配置子节点高亮（radio-tower 图标 + "当前连接"标注，见该文档 §6.3.1）；
 - 空状态：无设备时经 `treeView.message` 显示引导提示（"未检测到串口设备"）。已知缺口：提示仅在 Detector 发生设备增删事件时刷新——**初始打开窗口即无设备**的场景不会触发事件，引导提示不显示（仅"曾有设备后全部拔出"才出现）；
@@ -76,7 +77,7 @@ connecting 态不匹配任何连接 / 断开按钮（用于禁用连接操作）
 
 | 命令 | 转发目标 |
 |---|---|
-| `serialPortDeviceList.refresh` | `detector.scan()` |
+| `serialPortDeviceList.refresh` | `detector.scan(false, true)`：同时扫描即插即用设备与会话端口（会话串口开关为开时查询，否则不查询） |
 | `serialPortDevice.connect` | 选中该设备的配置子节点时直连该配置（跳过选择器）；否则弹参数选择器（手动配置参数 + 已存配置[上次使用置顶]）；连接成功后 `configStore.setLastUsedConfig` |
 | `serialPortDevice.connectAssist` | 与 `serialPortDevice.connect` 同一参数选择器流程，仅连接模式实参不同（`assist`） |
 | `serialPortDevice.disconnect` | `connectionService.disconnect(item.device)` |
@@ -97,7 +98,7 @@ connecting 态不匹配任何连接 / 断开按钮（用于禁用连接操作）
 - **配置变更**：`configStore.onDidChangeConfigs` → 全局刷新树（`fire()`，视图懒重取全部子节点；不按事件负载做局部刷新）；
 - **手动配置读取**：手动配置向导的波特率 / 帧格式读取自 `serialPortTerminal.baudRates` / `serialPortTerminal.frameFormats` 设置，见 [SerialPortQuickConfig设计.md](SerialPortQuickConfig设计.md) §6.5；每次打开向导实时读取，设置修改无需重启；
 - **轮询启停**：`treeView.onDidChangeVisibility` → 可见时 `detector.start()`，隐藏时 `detector.stop()`；
-- 首次订阅时机：视图构造时订阅并触发一次 `detector.scan()` 同步全量列表；
+- 首次订阅时机：视图构造时订阅并触发一次 `detector.scan()` 同步全量列表（只读会话端口缓存）；会话端口的启动查询由 `extension.ts` 在此之后触发，见 [SerialPortHalImpl实现.md](Hal/SerialPortHalImpl实现.md) §3.5；
 - 全部订阅与命令注册均入 `context.subscriptions`，扩展停用时由框架统一清理。
 
 ## 6. 组件结构

@@ -2,7 +2,7 @@
   "name": "serial-port-terminal",
   "displayName": "Serial Port Terminal",
   "description": "An interactive serial port terminal with an AI-agent TCP bridge",
-  "version": "1.6.18",
+  "version": "1.7.0",
   "publisher": "ziqiang",
   "icon": "images/logo.png",
   "repository": {
@@ -276,13 +276,6 @@
           "type": "boolean",
           "default": false,
           "description": "%serialPortTerminal.sessionPortEnabled.description%"
-        },
-        "serialPortTerminal.sessionPortPollingInterval": {
-          "type": "integer",
-          "default": 30,
-          "minimum": 1,
-          "maximum": 3600,
-          "description": "%serialPortTerminal.sessionPortPollingInterval.description%"
         },
         "serialPortTerminal.logDirectory": {
           "type": "string",

@@ -5,22 +5,30 @@ import { SerialConfig, formatSerialConfigDetails, formatSerialConfigSummary } fr
 export class SerialPortDeviceTreeItem extends vscode.TreeItem {
   constructor(public readonly device: SerialPortDeviceInterface) {
     super(device.path, vscode.TreeItemCollapsibleState.None);
-    this.description = device.manufacturer;
+    this.description = this.baseDescription;
     this.tooltip = this.baseTooltip();
     this.syncStatusAppearance();
   }
 
   public syncConnectionConfig(config: SerialConfig | undefined): void {
     this.description = config
-      ? `${this.device.manufacturer} · ${formatSerialConfigSummary(config)}`
-      : this.device.manufacturer;
+      ? `${this.baseDescription} · ${formatSerialConfigSummary(config)}`
+      : this.baseDescription;
     this.tooltip = config
       ? `${this.baseTooltip()}\n${formatSerialConfigDetails(config)}`
       : this.baseTooltip();
   }
 
+  // 会话端口无可识别厂商时以「Session port」标注来源，其余按 Unknown 为空标记原则。
+  private get baseDescription(): string {
+    if (this.device.manufacturerName !== undefined) {
+      return this.device.manufacturerName;
+    }
+    return this.device.sessionTarget !== undefined ? vscode.l10n.t('Session port') : this.device.manufacturer;
+  }
+
   private baseTooltip(): string {
-    return vscode.l10n.t(
+    const base = vscode.l10n.t(
       'Path: {0}\nVendorID: {1}\nProductID: {2}\nSerialNumber: {3}\nManufacturer: {4}',
       this.device.path,
       this.device.vendorId,
@@ -28,6 +36,9 @@ export class SerialPortDeviceTreeItem extends vscode.TreeItem {
       this.device.serialNumber,
       this.device.manufacturer
     );
+    return this.device.sessionTarget === undefined
+      ? base
+      : `${base}\n${vscode.l10n.t('Mapping target: {0}', this.device.sessionTarget)}`;
   }
 
   public syncStatusAppearance(): void {

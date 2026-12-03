@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { USE_VIRTUAL_HAL, createSerialPortHal, createVirtualHal } from './hal/halSelection';
+import { createSessionPortProvider } from './hal/sessionPorts';
 import { SerialPortConnectionService } from './SerialPortConnection/SerialPortConnectionService';
 import { SerialPortDeviceDetector } from './SerialPortDeviceDetector/SerialPortDeviceDetector';
 import { SerialPortTerminal, registerSerialPortLogCommands } from './SerialPortConsumer/SerialPortTerminal/SerialPortTerminal';
@@ -26,16 +27,11 @@ export function activate(context: vscode.ExtensionContext) {
   const virtualEnabled = USE_VIRTUAL_HAL || config.get<boolean>('virtualConsole', false);
   void vscode.commands.executeCommand('setContext', CONTEXT_VIRTUAL_CONSOLE, virtualEnabled);
   const virtualHal = createVirtualHal(virtualEnabled);
-  // 会话串口检测：开关与缓存有效期均在激活期一次性读取，修改后重启扩展宿主或 VS Code 生效；
-  // 有效期钳制为正整数秒，防手改 settings.json 越界。
-  const rawSessionPortInterval = config.get<number>('sessionPortPollingInterval', 30);
-  const sessionPortTtlMs = (Number.isFinite(rawSessionPortInterval)
-    ? Math.max(1, Math.floor(rawSessionPortInterval))
-    : 30) * 1000;
-  const hal = createSerialPortHal(virtualHal, {
-    enabled: config.get<boolean>('sessionPortEnabled', false),
-    ttlMs: sessionPortTtlMs,
-  });
+  // 会话串口检测：开关运行期生效，监听设置变更即时更新；缓存只在启动扫描、
+  // 手动刷新与开关打开时查询，轮询只读缓存，不会移除已连接的会话端口。
+  const sessionPortEnabled = (): boolean => config.get<boolean>('sessionPortEnabled', false);
+  const sessionPorts = createSessionPortProvider(sessionPortEnabled());
+  const hal = createSerialPortHal(virtualHal, sessionPorts);
   const detector = new SerialPortDeviceDetector(hal, context);
   context.subscriptions.push(detector);
   // 主 Consumer 工厂（串口助手设计 §4）：按连接模式选型——terminal 为缺省主
@@ -47,6 +43,20 @@ export function activate(context: vscode.ExtensionContext) {
   const configStore = new SerialPortConfigStore(context.globalState);
   context.subscriptions.push(configStore);
   new SerialPortDeviceManagerTreeView(detector, connectionService, configStore, context);
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('serialPortTerminal.sessionPortEnabled')) {
+        const enabled = sessionPortEnabled();
+        sessionPorts.setEnabled(enabled);
+        // 打开：立即查询一次；关闭：扫描一次以移除会话端口。
+        void detector.scan(false, enabled);
+      }
+    })
+  );
+  if (sessionPortEnabled()) {
+    // 启动扫描：即插即用设备已在视图初始扫描中列出，会话端口在查询完成后追加。
+    void detector.scan(false, true);
+  }
   new SerialPortMacroManager(connectionService, context.globalState, context);
   registerSerialPortLogCommands(context);
   // 全局桥状态栏的 Assist 数据源（装配缝注入——避免 Terminal ↔ Assist 循环依赖）：

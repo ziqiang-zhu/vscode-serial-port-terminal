@@ -23,6 +23,8 @@ classDiagram
         +path: string
         +vendorId / productId / manufacturer
         +serialNumber / locationId
+        +sessionTarget: string | undefined
+        +manufacturerName: string | undefined
         +identity: string
         +status: SerialPortDeviceStatus
         +setStatus(status)
@@ -39,6 +41,8 @@ classDiagram
 
 - 信息 getters 遵循"Unknown 为空标记"原则：缺失字段返回 `Unknown`，消费方将 `Unknown` 视同缺失；
 - `identity` 按 4.1 退化链计算，随模型一起维护，供连接服务查询配置；
+- `sessionTarget` 透传 HAL 的会话端口映射目标，缺省 `undefined`，供视图加来源标记；不参与身份计算；
+- `manufacturerName` 透传 HAL 的原始厂商名，缺省 `undefined`，供视图区分「厂商缺失」与「Unknown」兜底显示；
 - `status` 为三态（disconnected / connecting / connected）。`setStatus` 按约定只供服务层调用 —— 类型层面无法强制，依赖分工约定，见 [SerialPortConnection设计.md](SerialPortConnection设计.md) §3「设备契约」。
 
 ## 4. 设备身份管理
@@ -93,13 +97,13 @@ stateDiagram-v2
 - 新增 → 创建 `SerialPortDeviceImpl` 并发布 added；
 - 消失 → 移除模型并发布 removed（其连接状态随模型作废）；
 - 同路径身份变化 → 视为"旧设备 removed + 新设备 added"（见 4.2）；
-- `listDevices()` 的结果可能包含会话端口（见 [SerialPortHal设计.md](Hal/SerialPortHal设计.md) §3.5）。轮询扫描不带参数，使用会话端口缓存；手动刷新传入 `freshSessionPorts` 等待重新查询，刷新后立即反映会话端口的变化。轮询下会话端口的出现与消失沿用同一套快照对比，检测滞后最多为缓存有效期、轮询周期与查询耗时之和；
+- `listDevices()` 的结果可能包含会话端口（见 [SerialPortHal设计.md](Hal/SerialPortHal设计.md) §3.5）。轮询扫描不带参数，只读会话端口缓存，因此轮询只增删即插即用设备，不影响会话端口；扩展启动扫描（开关为开）、手动刷新与开关打开时传入 `freshSessionPorts`，查询后立即反映会话端口的变化；
 - 对比结果经一次事件发布 `{ added, removed }`；同路径身份变化时 removed 与 added 各含一个 **path 相同**的模型（旧模型在 removed、新模型在 added），以 path 为键的订阅方必须**先处理 removed、再处理 added**，否则同键"先增后删"会把新条目误删，见 [SerialPortDeviceManagerTreeView设计.md](SerialPortDeviceManagerTreeView设计.md) §5「设备增删」；
 - 轮询启停由外部（视图可见性）驱动，Detector 暴露 `start()` / `stop()`。
 
 并发语义：扫描是异步的，连续两次扫描可能短暂交叠。模型更新与事件发布在单次扫描内顺序完成，交叠时以最后完成的扫描结果为准 —— 当前产品形态下该语义可接受。
 
-扫描失败提示去重：`scan(isPolling = false)`——轮询扫描（`isPolling = true`）失败按失败轮次去重，连续失败仅首次弹出错误提示（后续仅 `console.error`），扫描成功后复位、再遇失败重新提示；手动刷新与初始扫描（缺省）始终提示。防止底层持续失败时按轮询周期（1–15 秒）弹窗轰炸。
+扫描失败提示去重：`scan(isPolling = false, freshSessionPorts = false)`——轮询扫描（`isPolling = true`）失败按失败轮次去重，连续失败仅首次弹出错误提示（后续仅 `console.error`），扫描成功后复位、再遇失败重新提示；手动刷新与初始扫描（缺省）始终提示。防止底层持续失败时按轮询周期（1–15 秒）弹窗轰炸。
 
 ## 7. 事件接口
 
@@ -111,7 +115,7 @@ readonly onDidChangeDevices: vscode.Event<{
 ```
 
 - 明细事件使订阅者各取所需：视图按 added/removed 增删 item，连接服务按 removed 清理资源；
-- 另提供 `getDevices()` 快照与 `scan()` 手动触发一次扫描；
+- 另提供 `getDevices()` 快照与 `scan(isPolling, freshSessionPorts)` 手动触发一次扫描；`freshSessionPorts` 为 true 时附带查询会话端口；
 - 命名语义：Detector 的动作是"扫描"（scan），"刷新"是 UI 层词汇，两者在 TreeView 的命令回调中完成翻译。
 
 ## 8. 配置能力

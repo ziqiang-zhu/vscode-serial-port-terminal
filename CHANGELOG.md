@@ -2,6 +2,15 @@
 
 > 🇬🇧 [English](CHANGELOG.en.md)
 
+## [1.7.0]
+
+### 变更
+- 会话串口检测不再周期扫描：会话端口只在扩展启动、点击设备列表刷新按钮与打开开关时查询，轮询只负责即插即用设备，不再因扫描误判断开已建立的会话串口连接；查询失败时保留上一次的结果
+- 设置 `serialPortTerminal.sessionPortEnabled` 改为立即生效，无需重启扩展宿主；移除设置 `serialPortTerminal.sessionPortPollingInterval`
+
+### 新增
+- 会话端口条目增加来源标记：副标题显示厂商标签（如 Citrix），无可识别厂商时显示「会话端口」，悬停提示显示映射目标
+
 ## [1.6.18]
 
 ### 新增

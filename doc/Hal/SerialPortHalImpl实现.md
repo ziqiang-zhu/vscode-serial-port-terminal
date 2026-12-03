@@ -20,14 +20,14 @@ SerialPortHal 接口的 serialport 实现。全项目**唯一** import 'serialpo
 ```ts
 async listDevices(options?: { freshSessionPorts?: boolean }): Promise<SerialPortInfo[]> {
   const listed = await SerialPort.list();
-  const sessionPorts = options?.freshSessionPorts
-    ? await this.sessionPorts.refresh()
-    : this.sessionPorts.get();
-  return mergeSessionPorts(listed, sessionPorts);
+  if (options?.freshSessionPorts) {
+    await this.sessionPorts.refresh();
+  }
+  return mergeSessionPorts(listed, this.sessionPorts.drop(listed.map(info => info.path)));
 }
 ```
 
-底层 `SerialPort.list()` 只覆盖 Ports 设备类下的即插即用设备，会话端口由 `SessionPortProvider` 提供，两者合并后返回，契约见 SerialPortHal设计.md 3.5。轮询不带参数，使用缓存；手动刷新传入 `freshSessionPorts`，等待一次新的查询。serialport 的 `PortInfo` 与 HAL 的 `SerialPortInfo` 字段一一对应，无需转换；`exactOptionalPropertyTypes` 下的兼容性由接口的可选字段声明方式保证（见 SerialPortHal设计.md 3.1）。
+底层 `SerialPort.list()` 只覆盖 Ports 设备类下的即插即用设备，会话端口由 `SessionPortProvider` 提供，两者合并后返回，契约见 SerialPortHal设计.md 3.5。轮询不带参数，只读缓存；扩展启动扫描、手动刷新与开关打开时传入 `freshSessionPorts`，等待一次新的查询。`drop` 剔除与当前即插即用端口同名的会话条目，返回其余缓存。serialport 的 `PortInfo` 与 HAL 的 `SerialPortInfo` 字段一一对应，无需转换；`exactOptionalPropertyTypes` 下的兼容性由接口的可选字段声明方式保证（见 SerialPortHal设计.md 3.1）。
 
 ### 3.2 打开：openPort
 
@@ -102,26 +102,27 @@ foreach ($name in $names) { $t = New-Object char[] 1024; [void][P.N]::QueryDosDe
 | `buildSessionPortScript()` | 返回上面的查询脚本，是脚本文本的唯一出处 |
 | `parseSessionPorts(output)` | 逐行解析 `名称 = 目标`，只保留 `COM` 加数字的名称并统一为大写；无法解析的行忽略 |
 | `sessionPortManufacturer(target)` | 映射目标含 `PICASERIALREDIRECTOR` 时返回 `Citrix`，否则返回 `undefined` |
-| `mergeSessionPorts(listed, sessionPorts)` | 按 `path` 大写比较去重，`listed` 优先；追加条目含 `path`、`manufacturer` 与 `pnpId`（映射目标） |
-| `SessionPortProvider.get()` | 同步返回缓存的会话端口（`SessionPort[]`，每项含 `path` 与映射目标 `target`），缓存过期时在后台发起查询 |
-| `SessionPortProvider.refresh()` | 立即发起查询并等待结果，供手动刷新使用 |
+| `mergeSessionPorts(listed, sessionPorts)` | 即插即用设备在前，会话端口按序追加在后；追加条目含 `path`、`sessionTarget`（映射目标）与可识别时的 `manufacturer` |
+| `SessionPortProvider.get()` | 同步返回缓存的会话端口（`SessionPort[]`，每项含 `path` 与映射目标 `target`），永不发起查询 |
+| `SessionPortProvider.refresh()` | 发起查询并等待结果，返回当前有效的缓存；唯一的查询入口 |
+| `SessionPortProvider.drop(paths)` | 从缓存剔除与给定端口名（大小写不敏感）同名的条目，返回其余缓存 |
+| `SessionPortProvider.setEnabled(enabled)` | 运行期开关：关闭时清空缓存，之后发起的查询结果不再写入 |
 
-`SessionPortProvider` 的刷新与降级规则，常量 `SESSION_PORT_QUERY_TIMEOUT_MS = 10000`，开关 `enabled` 与缓存有效期 `ttlMs` 由构造参数传入：
+`SessionPortProvider` 的查询与降级规则，常量 `SESSION_PORT_QUERY_TIMEOUT_MS = 10000`。缓存只在查询成功时整体替换：
 
 | 情形 | 行为 |
 |---|---|
-| 开关关闭、非 Windows 平台，或缓存有效期非正 | 功能关闭，`get()` 与 `refresh()` 恒返回空数组，不发起查询 |
-| 尚无缓存 | `get()` 发起后台查询并返回空数组，查询完成后下次调用可见 |
-| 缓存未过期 | `get()` 直接返回缓存 |
-| 缓存已过期 | `get()` 返回旧缓存并在后台刷新；同一时刻至多一个查询在途 |
-| 手动刷新 | `refresh()` 等待一次新的查询并返回其结果，缓存随之更新 |
-| 查询失败且错误码为 `ENOENT` | PowerShell 不存在，停用至下次扩展激活，恒返回空数组 |
-| 其他查询失败（超时、非零退出） | 按空结果缓存一个有效期，到期后重试 |
+| 开关关闭、非 Windows 平台，或已因 `ENOENT` 停用 | 功能关闭，`get()` 与 `refresh()` 恒返回空数组，不发起查询 |
+| 读取 `get()` | 只返回缓存，永不查询；轮询因此不会改变会话端口 |
+| 查询 `refresh()` | 同一时刻至多一个查询在途，重复调用复用在途查询；成功后替换缓存 |
+| 查询失败且错误码为 `ENOENT` | PowerShell 不存在，停用至下次扩展激活 |
+| 其他查询失败（超时、非零退出） | 保留上一次成功的结果，下次查询再试 |
 | 任一查询失败 | 记一条 `console.warn`，同一错误信息只记一次 |
+| 同名 | `drop(paths)` 剔除与当前即插即用端口同名的会话条目，每次 `listDevices` 都执行 |
 
-构造参数 `enabled`、`query`（返回命令输出的 Promise）、`platform`、`ttlMs`、`now` 全部可注入：单测注入替身，不派生真实进程。工厂 `createSessionPortProvider({ enabled, ttlMs })` 组装默认实现，用 `node:child_process` 的 `execFile` 执行 `powershell.exe`，隐藏窗口。
+构造参数 `enabled`、`query`（返回命令输出的 Promise）、`platform`、`warn` 全部可注入：单测注入替身，不派生真实进程。工厂 `createSessionPortProvider(enabled)` 组装默认实现，用 `node:child_process` 的 `execFile` 执行 `powershell.exe`，隐藏窗口。
 
-装配：`extension.ts` 在激活时读取设置 `serialPortTerminal.sessionPortEnabled`（缺省关闭）与 `serialPortTerminal.sessionPortPollingInterval`（秒，缺省 30，最小 1），组成 `{ enabled, ttlMs }` 经 `halSelection` 传入 `SerialPortHalImpl`；Detector 轮询调用 `listDevices()`，手动刷新调用 `listDevices({ freshSessionPorts: true })`。
+装配：`extension.ts` 创建 `SessionPortProvider` 并经 `halSelection` 传入 `SerialPortHalImpl`。激活时读取设置 `serialPortTerminal.sessionPortEnabled`（缺省关闭）调用 `setEnabled`；开关为开时在视图的初始扫描之后调用 `listDevices({ freshSessionPorts: true })`，即插即用设备先出现，会话端口在查询完成后追加。`workspace.onDidChangeConfiguration` 监听该设置：打开时 `setEnabled(true)` 并立即查询一次，关闭时 `setEnabled(false)` 并扫描一次以移除会话端口，均不需要重启扩展宿主。设备列表的刷新命令调用 `listDevices({ freshSessionPorts: true })`，Detector 轮询调用 `listDevices()`。
 
 ## 4. 组件结构
 
@@ -134,8 +135,9 @@ classDiagram
     class SessionPortProvider {
         +get(): SessionPort[]
         +refresh(): Promise~SessionPort[]~
+        +drop(paths): SessionPort[]
+        +setEnabled(enabled)
         -cache: SessionPort[]
-        -fetchedAt: number
     }
     class SerialPortHandleImpl {
         +close()
@@ -159,6 +161,6 @@ classDiagram
 | 打开失败原因未归一化 | 底层 Error 原样透传 | 在 reject 路径按 `error.message` 特征归类（ENOENT / EACCES / EBUSY 等），满足契约 3.4 的"明确原因"要求 |
 | write 背压信号未消费 | 句柄已暴露 `write(): boolean` 与 `onDrain`，但当前 Consumer 未使用 | 数据泵送类 Consumer 落地时实现「缓冲 + 等 drain」的完整背压处理 |
 | close 错误不可见 | 销毁路径有意忽略 | 可加 debug 级日志，避免"关闭失败导致端口泄漏"不可观测 |
-| 会话端口检测有滞后 | 轮询使用缓存，缺省 30 秒过期，过期后在后台刷新 | 手动刷新立即重新查询；缩短有效期会提高 PowerShell 的启动频率，维持 30 秒 |
-| 每次刷新启动 PowerShell | 实测一次查询约 0.7 秒，含一次 C# 编译；只在缓存过期与手动刷新时发生 | 不需要时关闭设置 `sessionPortEnabled` |
+| 每次查询启动 PowerShell | 实测一次查询约 0.7 秒，含一次 C# 编译；只在扩展启动、手动刷新与开关打开时发生 | 不需要时关闭设置 `sessionPortEnabled` |
+| 会话端口不随客户端设备变化 | 客户端设备移除后会话端口条目保留到下次查询；重新接入的设备须会话侧重新建立映射后才可见 | 点击刷新重新查询；映射由远程会话软件在登录时建立，扩展无法触发 |
 | 依赖 PowerShell 执行策略 | 受限制的语言模式或应用控制策略会阻止 `Add-Type`，此时得到空结果并记一条告警 | 按现场策略放宽，或用设置关闭该功能 |

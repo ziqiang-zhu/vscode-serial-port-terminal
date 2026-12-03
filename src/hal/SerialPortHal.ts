@@ -3,6 +3,7 @@ export interface SerialPortInfo {
   manufacturer?: string | undefined;
   serialNumber?: string | undefined;
   pnpId?: string | undefined;
+  sessionTarget?: string | undefined;
   locationId?: string | undefined;
   productId?: string | undefined;
   vendorId?: string | undefined;

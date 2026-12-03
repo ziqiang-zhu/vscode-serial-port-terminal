@@ -150,8 +150,7 @@
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
 | `serialPortTerminal.hotPlugEnabled` | `true` | 是否启用热插拔侦测 |
-| `serialPortTerminal.sessionPortEnabled` | `false` | 检测 Windows 会话串口（如 Citrix 重定向端口）并列入串口设备列表，修改后重启扩展宿主或重启 VS Code 生效 |
-| `serialPortTerminal.sessionPortPollingInterval` | `30` | Windows 会话串口的缓存有效期（秒），范围 1–3600，仅在启用会话串口检测时生效，修改后重启扩展宿主或重启 VS Code 生效 |
+| `serialPortTerminal.sessionPortEnabled` | `false` | 检测 Windows 会话串口（如 Citrix 重定向端口）并列入设备列表；扩展启动、点击刷新按钮与打开本开关时检测，立即生效 |
 | `serialPortTerminal.pollingInterval` | `2` | 轮询间隔（秒），范围 1–15 |
 | `serialPortTerminal.baudRates` | 8 个常用波特率 | 手动配置时可选的波特率列表 |
 | `serialPortTerminal.frameFormats` | 10 个常用组合 | 手动配置时可选的帧格式（数据位-校验-停止位）列表 |
