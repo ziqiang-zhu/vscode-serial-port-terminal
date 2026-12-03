@@ -5,6 +5,7 @@
   "serialPortDevice.connect.title": "Connect",
   "serialPortDevice.connectAssist.title": "Connect with Assist",
   "serialPortDevice.disconnect.title": "Disconnect",
+  "serialPortDevice.cancelConnect.title": "Cancel Connection",
   "serialPortQuickConfig.add.title": "Add Quick Config",
   "serialPortQuickConfig.rename.title": "Rename",
   "serialPortQuickConfig.remove.title": "Remove",

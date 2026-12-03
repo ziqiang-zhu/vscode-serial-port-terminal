@@ -1,7 +1,7 @@
 
 # SerialPortHalImpl 实现
 
-> 目录：`src/hal/SerialPortHalImpl.ts`、`src/hal/sessionPorts.ts` ｜ 契约：[SerialPortHal设计.md](SerialPortHal设计.md)
+> 目录：`src/hal/SerialPortHalImpl.ts`、`src/hal/sessionPorts.ts`、`src/hal/SerialPortOpenError.ts` ｜ 契约：[SerialPortHal设计.md](SerialPortHal设计.md)
 
 ## 1. 定位
 
@@ -34,16 +34,17 @@ async listDevices(options?: { freshSessionPorts?: boolean }): Promise<SerialPort
 ```ts
 port = new SerialPort({ ...options, autoOpen: false } as ConstructorParameters<typeof SerialPort>[0]);
 port.open(error => {
-  if (error) { /* 兜底 error 监听 + 尽力关闭 + reject */ }
+  if (error) { /* 兜底 error 监听 + 尽力关闭 + reject(wrapOpenError(error)) */ }
   else { resolve(new SerialPortHandleImpl(port)); }
 });
 ```
 
-三项设计决策及其依据：
+四项设计决策及其依据：
 
 1. **`autoOpen: false` + 手动 `open(cb)`**：serialport 默认在下一 tick 自动打开，打开失败以 'error' 事件形式发出；手动 open 将打开错误交付给回调，从而在"打开失败"与"运行期错误"之间划出清晰边界 —— 前者 reject，后者归句柄的 `onError` 订阅者；
 2. **构造包裹 try/catch**：serialport 对非法参数（空路径、参数越界）会同步抛出异常，**必须**转换为 reject，不得让异常逃逸出 Promise 构造器；
 3. **打开失败后的兜底与清理**：失败的端口对象仍可能发出迟到的 'error' 事件，挂 error 监听器兜底防止 Node EventEmitter 的进程异常（对应契约 3.3 的"任何时点存在 error 监听"要求）；随后尽力执行 `port.close()` 清理并忽略关闭错误，最后 reject。
+4. **打开失败的类别归一化**：serialport 的 Windows 绑定不带错误码，失败原因只出现在消息文本里（`Opening <端口>: File not found` / `Access denied` / `The parameter is incorrect`），参数校验在构造期以 `TypeError` 同步抛出。`src/hal/SerialPortOpenError.ts` 的 `wrapOpenError` 按这三类特征把错误包装为 `SerialPortOpenError`（保留原始错误），其余错误原样透传；连接服务据类别给出本地化提示。
 
 ### 3.3 类型适配点
 
@@ -147,18 +148,23 @@ classDiagram
         +onError(listener)
         -port: SerialPort
     }
+    class SerialPortOpenError {
+        +failure
+        +cause
+    }
     SerialPortHalImpl ..> SerialPortHandleImpl : 创建
     SerialPortHandleImpl --> SerialPort : 包装
     SerialPortHalImpl --> SessionPortProvider : 持有
     SerialPortHalImpl ..|> SerialPortHal : 实现
     SerialPortHandleImpl ..|> SerialPortHandle : 实现
+    SerialPortHalImpl ..> SerialPortOpenError : wrapOpenError 归一化打开失败
 ```
 
 ## 5. 已知限制
 
 | 限制 | 现状 | 处理方向 |
 |---|---|---|
-| 打开失败原因未归一化 | 底层 Error 原样透传 | 在 reject 路径按 `error.message` 特征归类（ENOENT / EACCES / EBUSY 等），满足契约 3.4 的"明确原因"要求 |
+| 打开失败分类依赖底层消息文本 | serialport 的 Windows 绑定不提供错误码，分类按其固定文案匹配（见 3.2） | 绑定升级若改动文案，类别退化为原样透传，不影响可用性；升级 serialport 时复核 `ErrorCodeToString` |
 | write 背压信号未消费 | 句柄已暴露 `write(): boolean` 与 `onDrain`，但当前 Consumer 未使用 | 数据泵送类 Consumer 落地时实现「缓冲 + 等 drain」的完整背压处理 |
 | close 错误不可见 | 销毁路径有意忽略 | 可加 debug 级日志，避免"关闭失败导致端口泄漏"不可观测 |
 | 每次查询启动 PowerShell | 实测一次查询约 0.7 秒，含一次 C# 编译；只在扩展启动、手动刷新与开关打开时发生 | 不需要时关闭设置 `sessionPortEnabled` |

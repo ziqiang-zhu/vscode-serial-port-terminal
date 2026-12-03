@@ -2,7 +2,7 @@
   "name": "serial-port-terminal",
   "displayName": "Serial Port Terminal",
   "description": "An interactive serial port terminal with an AI-agent TCP bridge",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "publisher": "ziqiang",
   "icon": "images/logo.png",
   "repository": {
@@ -88,6 +88,12 @@
         "title": "%serialPortDevice.disconnect.title%",
         "category": "Serial Port Terminal",
         "icon": "$(close)"
+      },
+      {
+        "command": "serialPortDevice.cancelConnect",
+        "title": "%serialPortDevice.cancelConnect.title%",
+        "category": "Serial Port Terminal",
+        "icon": "$(x)"
       },
       {
         "command": "serialPortQuickConfig.add",
@@ -232,6 +238,11 @@
         {
           "command": "serialPortDevice.disconnect",
           "when": "view == serialPortDeviceList && viewItem == serialPortDevice.connected",
+          "group": "inline"
+        },
+        {
+          "command": "serialPortDevice.cancelConnect",
+          "when": "view == serialPortDeviceList && viewItem == serialPortDevice.connecting",
           "group": "inline"
         },
         {

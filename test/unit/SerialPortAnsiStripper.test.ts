@@ -149,4 +149,24 @@ describe('SerialPortAnsiStripper（行缓冲契约）', () => {
     assert.equal(run(s, huge), huge);
     assert.equal(s.flush().toString('utf-8'), '');
   });
+
+  it('#22 strips OSC sequences whose parameters contain spaces', () => {
+    const s = new SerialPortAnsiStripper();
+    assert.equal(run(s, '\x1b]0;my title\x07rest\n'), 'rest\n');
+  });
+
+  it('#23 keeps the link text of ST-terminated OSC hyperlinks', () => {
+    const s = new SerialPortAnsiStripper();
+    assert.equal(run(s, '\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\tail\n'), 'linktail\n');
+  });
+
+  it('#24 treats an unterminated OSC as a truncated sequence', () => {
+    const s = new SerialPortAnsiStripper();
+    assert.equal(run(s, '\x1b]0;my tit\n'), 'y tit\n');
+  });
+
+  it('#25 does not swallow text after a non-OSC escape when a BEL follows', () => {
+    const s = new SerialPortAnsiStripper();
+    assert.equal(run(s, '\x1b(Bhello\x07\n'), 'hello\x07\n');
+  });
 });

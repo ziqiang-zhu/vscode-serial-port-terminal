@@ -94,6 +94,13 @@ export class SerialPortDeviceManagerTreeView implements vscode.TreeDataProvider<
       })
     );
     context.subscriptions.push(
+      vscode.commands.registerCommand('serialPortDevice.cancelConnect', (item: SerialPortDeviceTreeItem) => {
+        if (item) {
+          connectionService.cancelConnect(item.device);
+        }
+      })
+    );
+    context.subscriptions.push(
       vscode.commands.registerCommand('serialPortQuickConfig.add', (item: SerialPortDeviceTreeItem) => {
         if (item) {
           void this.addQuickConfig(item);
@@ -115,7 +122,11 @@ export class SerialPortDeviceManagerTreeView implements vscode.TreeDataProvider<
       })
     );
 
-    void detector.scan();
+    // 无设备的首次打开不产生增删事件，空状态提示只能在初始扫描完成后补上。
+    void detector.scan().then(
+      () => this.updateEmptyStateMessage(),
+      () => this.updateEmptyStateMessage()
+    );
   }
 
   getTreeItem(element: ViewItem): vscode.TreeItem {

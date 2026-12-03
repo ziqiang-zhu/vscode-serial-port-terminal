@@ -1,7 +1,10 @@
 import { PENDING_LIMIT } from './constants';
 
+// OSC 支：ESC ] 或 C1 OSC（0x9D）起头，参数为任意非控制字符（含空格、冒号、斜杠），
+// 以 BEL 或 ST（ESC \、0x9C）终止；须以 ] 起头，ESC ( B 之类的字符集选择序列
+// 后跟文本与 BEL 不会被当作 OSC 吞食。CSI / 字符集支沿用终止字节字符集。
 const ANSI_ESCAPE_SEQUENCE =
-  /[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d/#&.:=?%@~_]+)*)?\u0007)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]))/g;
+  /(?:\u001B\]|\u009D)[^\u0000-\u0008\u000A-\u001F\u007F\u009B]*(?:\u0007|\u001B\\|\u009C)|[\u001B\u009B][[\]()#;?]*(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~])/g;
 
 const LINE_FEED = 0x0a;
 

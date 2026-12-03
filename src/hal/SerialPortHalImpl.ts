@@ -1,5 +1,6 @@
 import { SerialPort } from 'serialport';
 import { ListDevicesOptions, SerialPortHal, SerialPortHandle, SerialPortInfo, SerialPortOpenOptions } from './SerialPortHal';
+import { wrapOpenError } from './SerialPortOpenError';
 import { SessionPortProvider, createSessionPortProvider, mergeSessionPorts } from './sessionPorts';
 
 class SerialPortHandleImpl implements SerialPortHandle {
@@ -51,7 +52,7 @@ export class SerialPortHalImpl implements SerialPortHal {
       try {
         port = new SerialPort({ ...options, autoOpen: false } as ConstructorParameters<typeof SerialPort>[0]);
       } catch (error) {
-        reject(error);
+        reject(wrapOpenError(error));
         return;
       }
       port.open(error => {
@@ -62,7 +63,7 @@ export class SerialPortHalImpl implements SerialPortHal {
           } catch {
             // 打开失败后的尽力清理，忽略关闭错误
           }
-          reject(error);
+          reject(wrapOpenError(error));
           return;
         }
         resolve(new SerialPortHandleImpl(port));

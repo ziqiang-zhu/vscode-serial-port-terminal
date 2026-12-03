@@ -44,10 +44,11 @@ stateDiagram-v2
 |---|---|
 | 点击连接且打开成功 | Service 构造 Connection，注入 device 与端口句柄与默认 Consumer（首 Consumer 在句柄订阅前挂载，确保 HAL 画像 onOpen 初始输出可达），置 connected |
 | 打开成功但复核不通过 | 打开动作的 await 窗口内设备被拔（removed 链已触发 disconnect 并回写状态）：复核设备不在场或已非 connecting → 关闭句柄、静默放弃，不构造 Connection（防孤儿连接——设备模型消失后销毁请求经 `disconnectByPath` 永久短路，孤儿将持续整个会话且依附 Consumer 不收尾） |
-| 打开挂起超时 | 打开动作挂起超过 5 秒（驱动假死等）视为失败：回滚 disconnected + 专属「连接超时」提示，用户可立即重试；迟到的打开成功由竞速兜底关闭（防幽灵句柄占用端口） |
+| 打开挂起超时 | 打开动作挂起超过 5 秒（驱动假死等）视为失败：回滚 disconnected + 专属「连接超时」提示，用户可立即重试；迟到的打开成功由竞速兜底关闭（防幽灵句柄占用端口）。重试须等该次在途打开彻底结束（迟到句柄关闭完成）后才发起，见 5.1「同端口打开串行化」 |
+| 连接中点击取消 | Service 令本次连接尝试作废（尝试令牌失效）并立即回滚 disconnected，用户可立即重试；迟到的打开结果因令牌失效被关闭，不构造 Connection，也不弹超时提示。在途的打开无法中止，重试等它彻底结束（迟到句柄关闭完成）后才发起，不会误报端口被占用，见 5.1「同端口打开串行化」 |
 | 视图点击断开 | Service 销毁 Connection，连带销毁其全部 Consumer，端口在销毁时关闭 |
 | 经 SerialPortTerminal 断开 | Terminal 是特殊 Consumer，经 `requestDisconnect` 发起，由 Service 间接销毁 |
-| 连接失败 | 不构造 Connection —— 构造时机在打开成功之后，失败仅回滚状态，无销毁负担 |
+| 连接失败 | 不构造 Connection —— 构造时机在打开成功之后，失败仅回滚状态，无销毁负担；提示文案按 HAL 归一化的失败类别本地化（见 5.1） |
 | 设备拔除 | Service 订阅 Detector 的 removed 事件，销毁对应 Connection 并清理 |
 | 扩展停用 | Service 自身实现 `Disposable` 并注册入 context.subscriptions：停用时框架调用 `dispose()`，逐个关闭端口句柄、注销全部 Consumer、清理连接映射，并把设备状态回写 disconnected；dispose 幂等，之后拒绝新连接 |
 
@@ -74,6 +75,9 @@ flowchart TD
     C2 -->|通过| D[构造 SerialPortConnection\n注入 device、端口句柄、config、label、\n关闭回调与默认 Consumer\n——首 Consumer 在句柄订阅前挂载]
     C2 -->|窗口内被拔| I[关闭句柄、静默放弃\n不构造 Connection]
     C -->|挂起超过 5 秒| T[超时：提示「连接超时」\n回滚未连接（可重试）\n迟到的打开结果被兜底关闭]
+    C -->|用户点击取消| X[令牌失效：回滚未连接\n迟到的打开结果被兜底关闭\n不弹提示]
+    T --> W[同端口的下一次打开等在途打开结束\n（句柄关闭完成）后发起]
+    X --> W
     D --> F[Service 置状态为已连接]
     C -->|失败| G[提示具体原因]
     G --> H[Service 回滚状态为未连接]
@@ -82,6 +86,9 @@ flowchart TD
 - 打开动作在 Service 侧：失败时 Connection 尚未产生，失败路径没有销毁负担；
 - **拔除竞态防护**：打开动作为异步，await 窗口内设备可能被拔（removed 事件链触发 disconnect、状态回写 disconnected）。打开成功后复核同路径仍为同一设备模型且仍处 connecting，不满足则关闭句柄静默放弃——设备拔除不是连接失败，不弹错误提示。无此复核将产生孤儿连接：销毁请求经 `disconnectByPath` 永久短路，连接持续整个会话、依附 Consumer 不收尾、映射覆盖不执行旧连接收尾；
 - **打开挂起超时**：驱动假死时 `openPort` 可能永不返回，设备将永久停在 connecting（该态不匹配任何连接 / 断开按钮，UI 无重试入口）。打开挂起超过 5 秒视为失败——回滚 disconnected 并弹专属「连接超时」提示，用户可立即重试；竞速中迟到的打开成功其句柄已无人持有，兜底关闭防幽灵句柄占用端口。超时时长为模块常量（5 秒），构造器可选参注入（测试用）。
+- **失败原因归一化**：HAL 对可识别的打开失败 reject `SerialPortOpenError`（失败类别：不存在 / 被占用或无权限 / 参数无效，见 [SerialPortHal设计.md](Hal/SerialPortHal设计.md) §3.4），Service 按类别给出本地化文案后以「连接失败: …」提示；不可识别的错误原样展示原始信息；
+- **连接尝试令牌**：每次 `connect` 为设备签发新令牌，`cancelConnect` 使当前令牌失效并立即回滚 disconnected。`await` 之后的成功与失败路径都先核对令牌，失效的尝试不改写设备状态、不弹提示，其迟到句柄直接关闭——取消后立即重连时，旧尝试的超时不会打断新尝试；
+- **同端口打开串行化**：serialport 不提供取消在途打开的手段，被取代的尝试（取消 / 超时 / 设备移除 / 停用）其 `openPort` 仍在驱动里排队，迟到成功会先占住端口。每次打开尝试登记一个放行信号，直到它的句柄真正关闭才放行；同一路径的下一次打开先等放行、再确认自己未作废，然后才发起——否则会撞上「端口被占用」。等待时间计入新尝试自己的超时：驱动假死使在途打开永不结束时，重试在 5 秒后提示「连接超时」。被取代的尝试若尚未发起打开，轮到它时直接作废，不再占用端口；
 - 端口句柄所有权在构造时移交 Connection：此后数据的收发与关闭由 Connection 负责；
 - 守卫规则：目标设备状态非 disconnected 时连接请求**必须**被拒绝（防止并发重复打开）。
 
@@ -133,6 +140,7 @@ classDiagram
     class SerialPortConnectionService {
         +connect(device, config?, label?, mode?)
         +disconnect(device)
+        +cancelConnect(device)
         +getConnection(path)
         +getConnectionConfig(path)
         +dispose()

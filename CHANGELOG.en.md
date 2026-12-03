@@ -2,6 +2,19 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.1]
+
+### Added
+- A "Cancel" button is available while a device connection is being opened: clicking it cancels the pending connection and returns the device to disconnected for an immediate retry; the reconnect waits for the cancelled open to release the port and does not fail with a false "in use" error; the cancelled attempt no longer shows a timeout message and a late open result is closed automatically
+
+### Changed
+- Connection failure messages are classified by cause: a hint to refresh the device list when the port is not found or removed, port in use or access denied, or invalid open parameters with the original detail; the raw underlying error is no longer the only message
+
+### Fixed
+- ANSI stripping for log files and Agent Bridge output now handles OSC sequences with spaces in their parameters and OSC sequences terminated by ST, such as window titles and hyperlinks, as well as C1 OSC and titles with non-ASCII characters such as Chinese; a BEL following a non-OSC sequence is no longer swallowed with it
+- The "No serial devices detected" hint appears as soon as the device list is first opened with no devices, instead of waiting for a device change
+- The Chinese title of the Disconnect command is corrected from a mistyped "断开链接" to "断开连接"
+
 ## [1.7.0]
 
 ### Changed

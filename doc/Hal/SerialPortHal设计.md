@@ -67,7 +67,7 @@ HAL（Hardware Abstraction Layer，硬件抽象层）封装串口底层库，向
 | 成员 | 契约 |
 |---|---|
 | `listDevices(options?): Promise<SerialPortInfo[]>` | 枚举当前在线设备，返回快照，结果为即插即用设备与会话端口的合并，见 3.5。`options.freshSessionPorts` 为 true 时查询一次会话端口并等待完成，供扩展启动扫描、手动刷新与开关打开时使用；缺省直接返回缓存，轮询使用 |
-| `openPort(options): Promise<SerialPortHandle>` | 打开串口。成功 resolve 句柄；失败 reject，错误**必须**携带可向用户展示的明确原因（不存在/占用/权限/参数错误） |
+| `openPort(options): Promise<SerialPortHandle>` | 打开串口。成功 resolve 句柄；失败 reject。可识别的失败以 `SerialPortOpenError` 携带类别（`notFound` 不存在 / `unavailable` 被占用或无权限 / `invalid` 参数无效）与原始错误，由连接服务本地化后提示；不可识别的失败原样 reject |
 
 ### 3.5 枚举来源与会话端口
 
@@ -110,6 +110,7 @@ classDiagram
         +path
         +vendorId / productId / serialNumber
         +locationId / manufacturer / pnpId
+        +sessionTarget
     }
     class SerialPortOpenOptions {
         +path / baudRate
@@ -123,9 +124,14 @@ classDiagram
         +onError(listener)
         +onDrain(listener)
     }
+    class SerialPortOpenError {
+        +failure: notFound / unavailable / invalid
+        +cause: Error
+    }
     SerialPortHal ..> SerialPortInfo : 返回
     SerialPortHal ..> SerialPortOpenOptions : 入参
     SerialPortHal ..> SerialPortHandle : 返回
+    SerialPortHal ..> SerialPortOpenError : openPort 失败 reject
 ```
 
 ## 6. 使用方

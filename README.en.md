@@ -26,7 +26,7 @@
 
 - 🔌 **Device management** — activity bar entry listing system serial devices, with optional detection of Windows session-mapped COM ports (such as Citrix redirected ports, off by default) with manufacturer info, hover details, and connection status
 - 🔄 **Hot-plug detection** — periodic scan (configurable interval, can be disabled); devices are added/removed automatically
-- 🚦 **Connection status** — disconnected / connecting / connected with visual feedback; failures roll back and show the cause
+- 🚦 **Connection status** — disconnected / connecting / connected with visual feedback; a pending connection can be cancelled; failures roll back and show the cause (port not found, in use, or invalid parameters)
 - 🖥️ **Built-in terminal** — based on the VS Code Pseudoterminal; data is shown as-is, type and press Enter to send
 - 📜 **Log kept after disconnect** — the terminal panel stays open so you can review the session; reconnecting opens a new terminal panel
 - ⚙️ **Quick configs** — global named connection configs reusable across devices (reference counting); add / rename / remove / reuse, hover for full details
@@ -131,6 +131,7 @@ The following commands require selecting a device or quick-config node in the de
 | `serialPortDevice.connect` | Connect | Connect to the selected device |
 | `serialPortDevice.connectAssist` | Connect with Assist | Connect the selected device in assist (pure byte stream) mode |
 | `serialPortDevice.disconnect` | Disconnect | Disconnect from the selected device |
+| `serialPortDevice.cancelConnect` | Cancel Connection | Cancel the pending connection to the selected device |
 | `serialPortQuickConfig.add` | Add Quick Config | Add a named config for the selected device |
 | `serialPortQuickConfig.rename` | Rename | Rename the selected quick config |
 | `serialPortQuickConfig.remove` | Remove | Delete the selected quick config |
