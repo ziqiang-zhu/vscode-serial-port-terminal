@@ -392,3 +392,20 @@ describe('SerialPortHalVirtual 控制面（P3）', () => {
     assert.equal(hal.getConsoleEntries().find(e => e.path === 'VCOM-ECHO')?.connected, false);
   });
 });
+
+describe('VirtualPortHandle 控制线模拟', () => {
+  it('#30 exposes DTR asserted and RTS de-asserted before any change', async () => {
+    const handle = new VirtualPortHandle(new EchoProfile(), { online: true, delayMs: 0, backpressure: false });
+    assert.deepEqual(handle.signals, { dtr: true, rts: false });
+    await handle.close();
+  });
+
+  it('#31 applies patches cumulatively and keeps the line not named', async () => {
+    const handle = new VirtualPortHandle(new EchoProfile(), { online: true, delayMs: 0, backpressure: false });
+    await handle.setSignals({ rts: true });
+    assert.deepEqual(handle.signals, { dtr: true, rts: true });
+    await handle.setSignals({ dtr: false });
+    assert.deepEqual(handle.signals, { dtr: false, rts: true });
+    await handle.close();
+  });
+});

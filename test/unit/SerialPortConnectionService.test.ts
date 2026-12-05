@@ -34,6 +34,8 @@ const makeTrackedHandle = (): DeferredHandle => {
     onDrain: () => {},
     onData: () => {},
     onError: () => {},
+    signals: { dtr: true, rts: false },
+    setSignals: async () => {},
   };
   return handle;
 };
@@ -115,6 +117,8 @@ function makeExclusiveHal(options: { openMs: number; firstOpenMs?: number; close
         onDrain: () => {},
         onData: () => {},
         onError: () => {},
+        signals: { dtr: true, rts: false },
+        setSignals: async () => {},
       };
       next.resolve(handle);
       pump();

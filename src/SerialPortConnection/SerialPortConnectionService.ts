@@ -209,6 +209,10 @@ export class SerialPortConnectionService implements vscode.Disposable {
         onDrain: listener => handle.onDrain(listener),
         onData: listener => handle.onData(listener),
         onError: listener => handle.onError(listener),
+        get signals() {
+          return handle.signals;
+        },
+        setSignals: patch => handle.setSignals(patch),
       });
       const onOpened = (handle: SerialPortHandle) => {
         clearTimeout(timer);

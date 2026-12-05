@@ -142,6 +142,10 @@ handle.write(data) → responseDelay 延迟 → 画像处理 → emit onData(输
 
 `openPort` 对任何 `SerialPortOpenOptions` 都成功打开，参数不生效（静默忽略，无日志）。
 
+### 7.4 控制线模拟
+
+句柄以纯状态模拟 DTR / RTS：打开后 `signals` 为 `{ dtr: true, rts: false }`，`setSignals` 只合并并保存目标态，不产生任何设备侧行为；虚拟端口不区分流控，RTS 始终可手动控制。契约见 [SerialPortHal设计.md](SerialPortHal设计.md) §3.6。
+
 ## 8. 虚拟设备控制台（WebviewView）
 
 侧边栏视图，挂在现有 `serialPortTerminalSideBar` 容器下。**全部虚拟设备共享一个控制台**：通用控制操作（目标设备、在线/拔出、背压、延迟、注入）+ 按设备类别渲染的画像专属控件（Replay 的回放文件/播放控制/速率/循环，交互型画像的应答根目录）。
@@ -266,6 +270,8 @@ classDiagram
         +onDrain(listener)
         +onData(listener)
         +onError(listener)
+        +signals
+        +setSignals(patch)
     }
     class SerialPortHalVirtual {
         -entries: Map~path, VirtualEntry~

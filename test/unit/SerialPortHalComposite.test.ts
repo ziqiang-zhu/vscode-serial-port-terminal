@@ -5,6 +5,7 @@ import { ListDevicesOptions, SerialPortHal, SerialPortHandle, SerialPortInfo, Se
 import { SerialPortHalComposite } from '../../src/hal/SerialPortHalComposite';
 import { SerialPortHalVirtual } from '../../src/hal/SerialPortHalVirtual/SerialPortHalVirtual';
 import { VirtualPortHandle } from '../../src/hal/SerialPortHalVirtual/VirtualPortHandle';
+import { SerialPortSignalPatch } from '../../src/hal/serialPortSignals';
 
 // 混排路由契约（doc/Test/开发测试体系.md §6.9 / doc/Hal/SerialPortHalVirtual规划.md §5、§10.5）：
 // listDevices 并集（真实在前、虚拟在后）；openPort 按 VCOM- 前缀路由——前缀命中走虚拟
@@ -46,6 +47,12 @@ class StubRealHandle implements SerialPortHandle {
   onData(_listener: (data: Buffer) => void): void {}
 
   onError(_listener: (error: Error) => void): void {}
+
+  readonly signals = { dtr: true, rts: false };
+
+  setSignals(_patch: SerialPortSignalPatch): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 const openOptions = (path: string): SerialPortOpenOptions => ({ path, baudRate: 115200 });

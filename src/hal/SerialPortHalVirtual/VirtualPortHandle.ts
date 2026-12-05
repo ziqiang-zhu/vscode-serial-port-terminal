@@ -1,4 +1,5 @@
 import { SerialPortHandle } from '../SerialPortHal';
+import { SerialPortSignalPatch, SerialPortSignals, mergeSignals } from '../serialPortSignals';
 import { VirtualDeviceProfile } from './VirtualDeviceProfile';
 
 // per-profile 运行态：控制面可变（在线 / 延迟 / 背压），句柄与门面共享同一引用——
@@ -42,6 +43,17 @@ export class VirtualPortHandle implements SerialPortHandle {
     }
     this.dispatch(data);
     return true;
+  }
+
+  // 控制线纯状态模拟：不区分流控，RTS 始终可手动控制，不产生设备侧行为。
+  private currentSignals: SerialPortSignals = { dtr: true, rts: false };
+
+  get signals(): SerialPortSignals {
+    return this.currentSignals;
+  }
+
+  async setSignals(patch: SerialPortSignalPatch): Promise<void> {
+    this.currentSignals = mergeSignals(this.currentSignals, patch);
   }
 
   // 控制面放行：按序送达排队数据并触发 onDrain（模拟驱动缓冲排空）。

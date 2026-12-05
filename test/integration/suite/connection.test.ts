@@ -206,6 +206,8 @@ describe('连接生命周期（自装配）', () => {
       onDrain: () => {},
       onData: () => {},
       onError: () => {},
+      signals: { dtr: true, rts: false },
+      setSignals: async () => {},
     };
     const virtual = new SerialPortHalVirtual();
     const composite = new SerialPortHalComposite(new SerialPortHalImpl(), virtual);

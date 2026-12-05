@@ -104,6 +104,22 @@ Bridge the current serial terminal to a local TCP port with one click so an AI a
 7. Logging: click **Save** in the terminal title bar to start recording; pause / resume / stop as needed, and a shortcut can be configured to start/stop
 8. Agent collaboration: start the bridge with one click and hand the listening address to your AI agent — see the "AgentBridge" section above
 
+### Connection parameters
+
+Connecting a device requires a set of serial parameters that must match the device firmware. The most common choice in embedded development is **115200 8-N-1 with no flow control**.
+
+| Parameter | Meaning | How to choose |
+|---|---|---|
+| Baud rate | Bits transmitted per second | Match the device firmware's baud rate; common values are 9600, 115200 and 921600 |
+| Frame format | The composition of one character, written as data bits-parity-stop bits, such as 8-N-1 | Data bits are almost always 8; parity is usually none (N), pick odd (O) or even (E) only when the device requires it; stop bits are usually 1 |
+| Flow control | How the data flow is throttled: none or RTS/CTS | Pick "None" for boards that only wire TX / RX / GND, see below |
+
+In manual configuration the baud rate and frame format candidates come from the settings `serialPortTerminal.baudRates` and `serialPortTerminal.frameFormats`, which you can extend or trim.
+
+**RTS/CTS hardware flow control**: when enabled, the local RTS line is driven automatically by the driver according to the receive buffer, and nothing is sent while the remote CTS is inactive, so a fast peer cannot overwhelm the receiver. It requires flow control wires on both ends (local RTS to remote CTS, local CTS to remote RTS) and flow control enabled on the device as well. With the wires missing, CTS stays inactive and the local end cannot send any data.
+
+**DTR**: DTR is asserted when the port opens and released when it closes. Boards with an auto-reset circuit (such as Arduino) therefore reset once on connect, which is expected.
+
 ## ⌨️ Commands
 
 ### Available from the Command Palette

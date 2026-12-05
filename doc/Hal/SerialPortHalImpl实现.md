@@ -1,7 +1,7 @@
 
 # SerialPortHalImpl 实现
 
-> 目录：`src/hal/SerialPortHalImpl.ts`、`src/hal/sessionPorts.ts`、`src/hal/SerialPortOpenError.ts` ｜ 契约：[SerialPortHal设计.md](SerialPortHal设计.md)
+> 目录：`src/hal/SerialPortHalImpl.ts`、`src/hal/sessionPorts.ts`、`src/hal/SerialPortOpenError.ts`、`src/hal/serialPortSignals.ts` ｜ 契约：[SerialPortHal设计.md](SerialPortHal设计.md)
 
 ## 1. 定位
 
@@ -35,7 +35,7 @@ async listDevices(options?: { freshSessionPorts?: boolean }): Promise<SerialPort
 port = new SerialPort({ ...options, autoOpen: false } as ConstructorParameters<typeof SerialPort>[0]);
 port.open(error => {
   if (error) { /* 兜底 error 监听 + 尽力关闭 + reject(wrapOpenError(error)) */ }
-  else { resolve(new SerialPortHandleImpl(port)); }
+  else { resolve(new SerialPortHandleImpl(port, options.rtscts)); }
 });
 ```
 
@@ -79,6 +79,33 @@ class SerialPortHandleImpl implements SerialPortHandle {
 - **构造时挂兜底 error 监听**：句柄创建与上层订阅 `onError`（Connection 构造时）之间存在窗口，该监听器保证任何时点 error 事件均有订阅者；监听器带 `console.error` 输出（保留错误可观测性），永不移除；
 - **close 的 Promise 化**：底层 close 为回调式，Promise 化后销毁流程可 `await` 清理完成。关闭错误有意忽略（尽力而为语义：销毁路径不值得为关闭失败报错）；
 - **write 直通并返回背压信号**：`write` 返回底层 `write` 的背压布尔值（`false` = 缓冲满）；`onDrain` 透传 drain 事件；发送错误仍以 'error' 事件浮现，经 `onError` 订阅者处理。
+
+**控制线**（契约见 SerialPortHal设计.md 3.6）。句柄构造时接收打开参数 `rtscts`，用于确定初态：
+
+```ts
+private current: SerialPortSignals; // 构造时取 initialSignals(process.platform, rtscts)
+
+get signals(): SerialPortSignals {
+  return this.current;
+}
+
+async setSignals(patch: SerialPortSignalPatch): Promise<void> {
+  const next = mergeSignals(this.current, patch);
+  await new Promise<void>((resolve, reject) => {
+    this.port.set({ dtr: next.dtr, rts: next.rts ?? false, brk: false }, error => (error ? reject(error) : resolve()));
+  });
+  this.current = next;
+}
+```
+
+- **整态提交**：`@serialport/stream` 的 `set()` 以缺省标志（`dtr: true`、`rts: true`、`brk: false`）补齐未给出的字段，只提交单根线会连带翻转另一根，因此总是提交两线的完整目标态，`brk` 显式为 `false` 以对齐缺省；流控开启时 `mergeSignals` 已拒绝任何 `patch`，不会走到提交；
+- **影子状态**：输出线电平读不回来（`get()` 只返回 CTS / DSR / DCD），`current` 是实现维护的状态，只在底层调用成功后更新；
+- **逻辑外置**：句柄类依赖原生库不可单测，判定逻辑放在纯函数模块 `src/hal/serialPortSignals.ts`（只依赖 Node 内建类型，不 import `vscode` 与 serialport）：
+
+| 函数 | 职责 |
+|---|---|
+| `initialSignals(platform, rtscts)` | 打开后的缺省电平：流控打开时 RTS 归驱动管理（`rts: undefined`）；否则 Windows 为 DTR 有效、RTS 无效（绑定打开时置 `DTR_CONTROL_ENABLE`，不开流控时 `RTS_CONTROL_DISABLE`），其他平台底层不显式置位，按驱动缺省两线均有效 |
+| `mergeSignals(current, patch)` | 合并目标态：只替换 `patch` 给出的线；流控开启（`rts` 为 `undefined`）时给出任一线即抛 `SerialPortSignalError`（`reason: 'flowControlEnabled'`） |
 
 ### 3.5 会话端口枚举：sessionPorts.ts
 
@@ -146,6 +173,8 @@ classDiagram
         +onDrain(listener)
         +onData(listener)
         +onError(listener)
+        +signals
+        +setSignals(patch)
         -port: SerialPort
     }
     class SerialPortOpenError {
@@ -170,3 +199,5 @@ classDiagram
 | 每次查询启动 PowerShell | 实测一次查询约 0.7 秒，含一次 C# 编译；只在扩展启动、手动刷新与开关打开时发生 | 不需要时关闭设置 `sessionPortEnabled` |
 | 会话端口不随客户端设备变化 | 客户端设备移除后会话端口条目保留到下次查询；重新接入的设备须会话侧重新建立映射后才可见 | 点击刷新重新查询；映射由远程会话软件在登录时建立，扩展无法触发 |
 | 依赖 PowerShell 执行策略 | 受限制的语言模式或应用控制策略会阻止 `Add-Type`，此时得到空结果并记一条告警 | 按现场策略放宽，或用设置关闭该功能 |
+| 控制线初态按平台约定 | `signals` 是影子状态，初态取自平台约定而非读回；Windows 的约定取自绑定源码，其他平台取驱动缺省（未实测） | 首次切换时另一根线的目标态基于记账值；非 Windows 平台使用前实测 |
+| 流控开启时不可手动控制 DTR / RTS | 以 `rtscts` 打开后 `setSignals` 一律 reject：RTS 归驱动管理；Windows 标准串口驱动在该模式下拒绝清除 DTR（`ERROR_INVALID_PARAMETER`），而底层库不检查该返回值（COM1 实测，其他驱动未验证） | 需要手动控制时不要开启 RTS/CTS 流控 |

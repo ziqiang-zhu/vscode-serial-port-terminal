@@ -59,6 +59,8 @@ HAL（Hardware Abstraction Layer，硬件抽象层）封装串口底层库，向
 | `onDrain(listener)` | 订阅缓冲区排空事件（背压恢复：`write` 返回 `false` 后，收到 `drain` 再继续写入） |
 | `onData(listener)` | 订阅接收数据流；回调顺序**必须**与端口到达顺序一致 |
 | `onError(listener)` | 订阅运行期错误（意外断开等）；实现**必须**保证任何时点存在至少一个 error 监听，避免事件无订阅者导致进程异常 |
+| `signals` | 控制线当前态，只读：`{ dtr, rts }`。`rts` 为 `undefined` 表示 RTS 由硬件流控占用、不可手动控制。打开后按平台缺省初始化，见 3.6 |
+| `setSignals(patch)` | 切换控制线：`patch` 只给出需要改变的线（`dtr?` / `rts?`），未给出的保持不变；失败 reject（流控开启时一律 reject）。见 3.6 |
 
 ### 3.4 SerialPortHal —— HAL 门面
 
@@ -89,6 +91,18 @@ HAL（Hardware Abstraction Layer，硬件抽象层）封装串口底层库，向
 | 打开 | 与其他 COM 端口相同，经 `openPort({ path })` 打开，没有单独的路径 |
 
 来源合并属于平台细节，收口在实现层：服务层只看到一份 `SerialPortInfo[]`，设备身份链不感知端口来自哪一类来源；视图经 `sessionTarget` 识别会话端口并加来源标记。
+
+### 3.6 控制线（DTR / RTS）
+
+句柄提供 DTR / RTS 两根输出线的运行期控制。这是 HAL 的预留能力：当前没有调用方，供后续功能（手动控制入口、烧录流程）使用。
+
+| 约定 | 说明 |
+|---|---|
+| 语义 | `setSignals({ dtr?, rts? })` 只改变给出的线。实现保存两线的当前态，每次向底层提交完整目标态：serialport 的 `set()` 以缺省标志（`dtr: true`、`rts: true`、`brk: false`）补齐未给出的字段，只提交单根线会连带翻转另一根 |
+| 当前态 | 输出线电平读不回来（底层 `get()` 只返回 CTS / DSR / DCD），`signals` 是实现维护的影子状态 |
+| 初态 | 打开后按平台约定初始化：Windows 为 DTR 有效、RTS 无效（绑定在打开时置 `DTR_CONTROL_ENABLE`，不开流控时 `RTS_CONTROL_DISABLE`）；其他平台底层不显式置位，按驱动缺省。见 [SerialPortHalImpl实现.md](SerialPortHalImpl实现.md) §5 |
+| 硬件流控 | 以 `rtscts` 打开时不提供手动控制：`signals.rts` 为 `undefined`（RTS 归驱动管理），`setSignals` 给出任一线即 reject `SerialPortSignalError`（`reason: 'flowControlEnabled'`）。RTS 是流控信号本身；DTR 的清除在该模式下被 Windows 串口驱动拒绝而底层库不报错，放行会使影子状态与线路脱节。需要手动控制时不要开启 RTS/CTS 流控；将来的手动控制入口在该模式下置灰禁用 |
+| 范围 | 不含 break：底层每次 `set()` 都会清除 break，语义纠缠且使用场景少 |
 
 ## 4. 边界
 
@@ -123,6 +137,12 @@ classDiagram
         +onData(listener)
         +onError(listener)
         +onDrain(listener)
+        +signals
+        +setSignals(patch)
+    }
+    class SerialPortSignals {
+        +dtr: boolean
+        +rts: boolean | undefined
     }
     class SerialPortOpenError {
         +failure: notFound / unavailable / invalid
@@ -132,6 +152,7 @@ classDiagram
     SerialPortHal ..> SerialPortOpenOptions : 入参
     SerialPortHal ..> SerialPortHandle : 返回
     SerialPortHal ..> SerialPortOpenError : openPort 失败 reject
+    SerialPortHandle ..> SerialPortSignals : 暴露
 ```
 
 ## 6. 使用方

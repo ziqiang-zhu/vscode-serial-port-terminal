@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.2]
+
+### Added
+- The underlying serial port interface gains DTR / RTS control line capability: after a connection is opened, both lines can be read and switched individually, reserved for a future manual control entry and flashing flows; this version adds no UI for it and existing features and UI are unchanged
+
 ## [1.7.1]
 
 ### Added

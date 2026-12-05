@@ -1,3 +1,5 @@
+import { SerialPortSignalPatch, SerialPortSignals } from './serialPortSignals';
+
 export interface SerialPortInfo {
   path: string;
   manufacturer?: string | undefined;
@@ -24,6 +26,9 @@ export interface SerialPortHandle {
   onDrain(listener: () => void): void;
   onData(listener: (data: Buffer) => void): void;
   onError(listener: (error: Error) => void): void;
+  // 控制线当前态；rts 为 undefined 表示 RTS 由硬件流控占用。
+  readonly signals: SerialPortSignals;
+  setSignals(patch: SerialPortSignalPatch): Promise<void>;
 }
 
 export interface ListDevicesOptions {

@@ -1,10 +1,18 @@
 import { SerialPort } from 'serialport';
 import { ListDevicesOptions, SerialPortHal, SerialPortHandle, SerialPortInfo, SerialPortOpenOptions } from './SerialPortHal';
 import { wrapOpenError } from './SerialPortOpenError';
+import { SerialPortSignalPatch, SerialPortSignals, initialSignals, mergeSignals } from './serialPortSignals';
 import { SessionPortProvider, createSessionPortProvider, mergeSessionPorts } from './sessionPorts';
 
 class SerialPortHandleImpl implements SerialPortHandle {
-  constructor(private readonly port: SerialPort) {
+  private current: SerialPortSignals;
+
+  constructor(
+    private readonly port: SerialPort,
+    // 打开时的 RTS/CTS 流控：开启后不提供控制线手动控制
+    rtscts: boolean
+  ) {
+    this.current = initialSignals(process.platform, rtscts);
     // 兜底监听：防止无监听时 Node 因 unhandled 'error' 事件崩溃，同时保留错误可观测性。
     port.on('error', (error) => {
       console.error('[serial-port] port error:', error);
@@ -31,6 +39,19 @@ class SerialPortHandleImpl implements SerialPortHandle {
 
   onError(listener: (error: Error) => void): void {
     this.port.on('error', listener);
+  }
+
+  get signals(): SerialPortSignals {
+    return this.current;
+  }
+
+  // 整态提交：底层的 set() 以缺省标志补齐未给出的字段，只提交单根线会连带翻转另一根。
+  async setSignals(patch: SerialPortSignalPatch): Promise<void> {
+    const next = mergeSignals(this.current, patch);
+    await new Promise<void>((resolve, reject) => {
+      this.port.set({ dtr: next.dtr, rts: next.rts ?? false, brk: false }, error => (error ? reject(error) : resolve()));
+    });
+    this.current = next;
   }
 }
 
@@ -66,7 +87,7 @@ export class SerialPortHalImpl implements SerialPortHal {
           reject(wrapOpenError(error));
           return;
         }
-        resolve(new SerialPortHandleImpl(port));
+        resolve(new SerialPortHandleImpl(port, options.rtscts === true));
       });
     });
   }
