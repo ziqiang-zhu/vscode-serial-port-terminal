@@ -1,6 +1,6 @@
 # SerialPortAssist（串口助手）设计
 
-> 状态：已实现（产品 1.6.0–1.6.17）｜ 目录：`src/SerialPortConsumer/SerialPortAssist/` ｜ 规范：[SerialPortConsumer设计.md](SerialPortConsumer设计.md) ｜ 上位文档：[../总体架构.md](../总体架构.md) ｜ 关联：[SerialPortAgentBridge设计.md](SerialPortAgentBridge设计.md)、[SerialPortLogRecorder设计.md](SerialPortLogRecorder设计.md)、[SerialPortMacroSender设计.md](SerialPortMacroSender设计.md)
+> 状态：已实现（产品 1.6.0–1.6.17）；§5.6 Modbus 模式为设计定稿 ｜ 目录：`src/SerialPortConsumer/SerialPortAssist/` ｜ 规范：[SerialPortConsumer设计.md](SerialPortConsumer设计.md) ｜ 上位文档：[../总体架构.md](../总体架构.md) ｜ 关联：[SerialPortAgentBridge设计.md](SerialPortAgentBridge设计.md)、[SerialPortLogRecorder设计.md](SerialPortLogRecorder设计.md)、[SerialPortMacroSender设计.md](SerialPortMacroSender设计.md)
 
 ## 1. 定位（需求来源：2026-11-07 用户需求；2026-11-23 设计定稿）
 
@@ -85,7 +85,7 @@ class SerialPortAssist extends SerialPortConsumer {
 
 批刷与页内渲染：宿主每 100ms 取增量推送，无增量且状态未变时不推送；页内对 DOM 条目数同样设 5000 条上限，超出时裁剪最旧条目并提示「已隐藏 N 条」。
 
-暂停滚动、清屏、显示模式切换为页内行为。
+暂停滚动、清屏、显示模式切换为页内行为。Modbus 模式下回显区固定为单栏 HEX，并按帧识别结果高亮、着色（§5.6）。
 
 ### 5.2 发送
 
@@ -97,6 +97,7 @@ class SerialPortAssist extends SerialPortConsumer {
 | 发送历史 | 历史为页内会话态（点击回填）；循环发送由发送槽的循环开关、顺序发送与文件逐行发送承担，共用控制面板的发送间隔输入框 |
 | 发送键 | 可选 Enter / Shift+Enter（选中组合发送、另一组合插入换行）；Ctrl+Enter 恒发送。页内会话态 |
 | 错误提示 | HEX 输入非法时页内即时校验并标红（不与宿主往返）；宿主侧解析失败经 `sendError` 提示 |
+| Modbus 模式 | 输入栏换成组帧输入，帧经 HEX 发送通路发出，不加行尾符（§5.6） |
 
 ### 5.3 发送槽
 
@@ -131,9 +132,155 @@ class SerialPortAssist extends SerialPortConsumer {
 ### 5.5 面板布局
 
 - 左右两块：左侧回显区与输入栏上下排列，中间为固定分隔条（纯视觉分界，不可拖拽——发送栏高度由内容决定，单行控件等高 24px，仅随宽度横向换行）；右侧控制面板固定 300px 宽；
-- 工具栏一行：连接状态、显示模式选择、暂停滚动、清屏、记录开关、AgentBridge 开关（次级配色），截断提示靠右；
-- 输入栏：发送历史下拉、文本 / HEX 模式选择、多行输入框、行尾符、发送键、发送按钮、HEX 错误提示；
+- 工具栏一行：连接状态、显示模式选择、暂停滚动、清屏、记录开关、AgentBridge 开关（次级配色）、时间戳与 Modbus 模式勾选项，截断提示靠右；
+- 输入栏：发送历史下拉、文本 / HEX 模式选择、多行输入框、行尾符、发送键、发送按钮、HEX 错误提示；Modbus 模式下整栏换成组帧输入栏（§5.6）；
 - 控制面板：「文件发送」块（选择文件与文件名、三个等宽操作按钮、循环勾选与间隔输入框同行、进度）与 8 个发送槽，槽区下方为顺序发送行（循环勾选与二态按钮，间隔共用文件发送区的输入框）。
+
+### 5.6 Modbus 模式
+
+面向 Modbus RTU 帧调试的**页内工作模式**：勾选工具栏「Modbus 模式」后，输入栏换成按帧字段分栏的组帧输入，回显区固定为单栏 HEX 并按帧识别结果高亮、着色；取消勾选即恢复原状。模式是页内的组帧与显示辅助，原样收发的数据通路不变，宿主与消息协议零改动——组帧结果以 HEX 文本经 `sendHex` 发出，回显识别只读取页内已有的条目字节。CRC、字段解析、帧识别与色相计算集中在纯逻辑脚本 `webview/assistModbus.js`，页脚本与单元测试共用。
+
+| 项 | 契约 |
+|---|---|
+| 入口 | 工具栏时间戳勾选项之后的勾选项；页内会话态，默认关，断开态保持可用 |
+| 输入栏 | 开启后普通输入栏整体隐藏，改显示组帧输入栏；组帧栏内容驻留页面，退出再进入不丢失 |
+| 回显区 | 开启后固定为单栏 HEX，显示模式下拉置灰并保留原选择，退出后按原选择重绘 |
+| 控制面板 | 文件发送、发送槽与顺序发送不变，仍按原样发送字节，其发出的帧同样参与回显识别 |
+| 实现 | 开关只切换 `#leftCol` 上的 `modbus` 类，输入栏的显隐由样式表决定 |
+
+**组帧输入**：至少一栏、至多八栏，进入模式时尚无组帧栏则创建一栏空的。每栏自左至右为「+」、地址、功能码、数据、校验、发送、删除，标签在输入框左侧，与输入栏的「行尾符」「发送键」同款。栏内控件横向排列、宽度不足时换行，栏间距 6px；栏数不限高、不做内部滚动。
+
+| 栏 | 必填 | 取值 | 说明 |
+|---|---|---|---|
+| 地址 | 是 | `00`–`F7` | 留空拒绝，避免成为地址 `00` 的广播；显式输入 `00` 允许 |
+| 功能码 | 是 | `01`–`7F` | 留空与越界均拒绝 |
+| 数据 | 否 | 0–252 字节的 HEX | 字节对、大小写不敏感、空白分隔 |
+| 校验 | — | 只读 | 其余三栏合法时实时显示 CRC 两字节、低字节在前，否则显示 `—` |
+
+- **帧格式**：`地址 + 功能码 + 数据 + CRC`；CRC 为 CRC-16/MODBUS，多项式 `0xA001` 反射、初值 `0xFFFF`，逐位计算不查表；
+- **「+」**：点击在该栏下方插入一栏空的。满八栏时各栏「+」置灰；第八行的「+」不显示但保留占位，使各栏输入框对齐。「删除」移除该栏，仅剩一栏时不可删；
+- **发送**：点击「发送」或在任一输入框按 Enter，与发送槽的输入框一致；校验通过后以小写十六进制、单空格分隔的文本经 `sendHex` 发出，走宿主既有的 HEX 发送通路，不加行尾符。发送后不清栏，不进发送历史；
+- **校验失败**：非法输入框标红，栏下方提示按地址、功能码、数据的顺序取第一个非法栏的文案；重新输入即清除标红与提示；
+- **断开**：输入框与发送按钮随发送区一并禁用，「+」与删除保持可用。
+
+**回显识别**：对每条条目逐帧扫描，不合并条目、不改变显示内容。地址与功能码高亮的前提是一帧**从条目第一个字节开始、且在本条目内收全**；帧头落在前面条目里的后半段不高亮，未收全的半段也不高亮。
+
+| 功能码 | 请求长度 | 响应长度 |
+|---|---|---|
+| 01–04 | 8 | 5 + 第 3 字节 |
+| 05、06 | 8 | 8 |
+| 15、16 | 9 + 第 7 字节 | 8 |
+| 最高位置 1，即异常响应 | — | 5 |
+| 其余功能码 | 整个条目 | 整个条目 |
+
+- **主规则与回退**：TX 按请求长度、RX 按响应长度识别；主规则下帧已收全而 CRC 不通过时，换另一方向的长度规则再校验一次，应对总线上出现另一方向的帧。两套规则都给不出长度的功能码，把整个条目当一帧校验一次，通过则高亮；
+- **跨条目续帧**：帧可能分多条到达。RX 未收全的帧带到下一条 RX 接着判断：正确收全的，收全的那一条不着色；校验失败的，错误记在收全的那一条上。续帧只用于识别，不拼接显示；
+- **长度越界**：应有长度超过 RTU 帧上限 256 字节时，直接判为校验失败并停止识别该条目的余下字节；
+- **结果**：每条目得到两个结论：帧头是否为有效帧或异常响应；条目状态为正常、异常响应、校验失败或未识别。一条目含多帧时，任一帧出错，条目状态即为该错误。
+
+| 条目 | 方向 | 结果 |
+|---|---|---|
+| `01 03 00 00 00 0a c5 cd` | TX | 帧头有效：地址、功能码高亮 |
+| `01 83 02 c0 f1` | RX | 异常响应：高亮并置红 |
+| `02 03 02 00 05 3c 46` | RX | 校验失败：置黄 |
+| `01 03 14 00 05 0a` 与其余 19 字节分两条到达 | RX | 两条都不高亮、不着色 |
+| `68 65 6c 6c 6f 0d 0a` | RX | 未识别：不着色 |
+
+**着色与配色**：正常收发保持现有方向色。异常响应的 RX 与校验失败的 RX 把左缘方向色条与方向标记改为红、黄，HEX 内容颜色不变；TX 从不着色。地址与功能码各占一个色块，色相按字节值以黄金角 137.508° 步进分布，功能码再偏移 180° 以区分两种角色；异常响应的功能码按低 7 位取色，与其请求同色。
+
+| `body` 主题类名 | 色块样式 |
+|---|---|
+| `vscode-dark`，样式表缺省 | 底色 `hsl(色相, 55%, 30%)`，白字 |
+| `vscode-light` | 底色 `hsl(色相, 55%, 84%)`，黑字 |
+| `vscode-high-contrast` | 无底色，主题前景色文字，`hsl(色相, 90%, 55%)` 描边 |
+
+色相由页脚本写入色块的自定义属性 `--chip-h`，底色与文字色由样式表按主题类名选择。`body` 的主题类名由 VS Code 的 webview 宿主在每次样式更新时设置，切换主题即时生效，页脚本不判断明暗。深色套对全部取值的最差对比度为 4.75:1，浅色套为 11.98:1。
+
+**逻辑模块**：`webview/assistModbus.js` 为独立静态脚本，`buildHtml()` 在页脚本之前内联；页脚本经 `window.AssistModbus` 调用，单元测试经 `require` 载入。
+
+| 成员 | 契约 |
+|---|---|
+| `MAX_ROWS` / `MAX_DATA_BYTES` | 组帧栏上限 8、数据栏字节上限 252 |
+| `crc16(bytes)` | CRC-16/MODBUS，返回 16 位无符号数 |
+| `parseAddress(text)` / `parseFunctionCode(text)` / `parseData(text)` | 一至两位十六进制：地址 `00`–`F7`、功能码 `01`–`7F`，非法返回 `null`；数据为字节对串，空串得空数组，非法或超长返回 `null` |
+| `composeFrame(address, functionCode, data)` | 整帧字节，CRC 低字节在前 |
+| `analyseEntry(bytes, dir, pending)` | `{ head, status, pending }`：帧头是否有效、条目状态、带给下一条 RX 的未收全字节，仅 RX 产出，无则 `null` |
+| `chipHue(value, role)` | 色相角度，`role` 为 `'addr'` 或 `'fc'` |
+
+帧识别的核心循环如下。`stream` 为待续字节与本条目字节的拼接，`base` 为待续字节数，即本条目首字节在 `stream` 中的位置；`frameLength` 按上表返回帧应有长度，`-1` 表示定长所需字节未到，`0` 表示功能码不在长度规则内；`mark` 只保留第一个错误。
+
+```js
+while (start + 2 <= stream.length) {
+  const fc = stream[start + 1];
+  const lengths = [frameLength(stream, start, rules), frameLength(stream, start, other)];
+  let matched = 0;      // 识别为有效帧时的帧长
+  let complete = 0;     // 已收全但校验不通过时的帧长
+  let oversize = false;
+  for (const length of lengths) {
+    if (length > FRAME_MAX) { oversize = true; continue; }
+    if (length <= 0 || start + length > stream.length) { continue; }
+    if (crcValid(stream, start, length)) { matched = length; break; }
+    complete = complete || length;
+  }
+  if (matched > 0) {
+    if (start === base) { head = true; }
+    if (isException(fc)) { mark('exception'); }
+    start += matched;
+    continue;
+  }
+  if (complete > 0 || oversize) {
+    mark(isException(fc) ? 'exception' : 'crc-error');
+    start = oversize ? stream.length : start + complete;
+    continue;
+  }
+  if (lengths[0] <= 0 && lengths[1] <= 0) {
+    if (start === base && crcValid(stream, start, stream.length - start)) {
+      head = true;
+      if (isException(fc)) { mark('exception'); }
+    }
+    start = stream.length;
+  }
+  break;
+}
+```
+
+页脚本只在 Modbus 模式下识别：开启时对既有条目按序识别一遍，之后每条新条目识别一次，结果挂在条目上，重绘不重复识别；清屏时丢弃待续字节。
+
+发送一帧：
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant P as 页脚本 assist.js
+    participant M as assistModbus.js
+    participant H as SerialPortAssist
+    U->>P: 点击「发送」或在输入框按 Enter
+    P->>M: parseAddress / parseFunctionCode / parseData
+    M-->>P: 字段字节或 null
+    alt 三栏均合法
+        P->>M: composeFrame
+        M-->>P: 整帧字节
+        P->>H: sendHex，text 为帧的 HEX 文本
+        H->>H: 既有 HEX 发送通路，记录 TX 并入缓冲
+    else 存在非法栏
+        P->>P: 标红并在栏下方提示
+    end
+```
+
+回显识别：
+
+```mermaid
+sequenceDiagram
+    participant H as SerialPortAssist
+    participant P as 页脚本 assist.js
+    participant M as assistModbus.js
+    H->>P: append，每 100ms 批刷
+    loop 每条新条目
+        P->>M: analyseEntry(字节, 方向, 待续字节)
+        M-->>P: head、status、pending
+    end
+    P->>P: makeRow：head 为真则地址、功能码做成色块；RX 且 status 为错误则加着色类
+```
 
 ## 6. SerialPortDataRecorder（依附型 Consumer）
 
@@ -165,7 +312,7 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 
 ## 8. WebviewPanel 与消息协议
 
-- 每 Assist 连接一个 Panel；页面三件套为独立静态文件（`webview/assist.css`、`assist.js`、`assist.body.html`），`buildHtml()` 运行时读取组装——CSP nonce + 内联样式机制不变；文案宿主侧 `l10n.t` 定值后经 JSON 岛（`window.__ASSIST__`）下发、`data-l` 元素由页脚本启动填充（webview 无 l10n 运行时——对齐 ConsoleView 先例）；
+- 每 Assist 连接一个 Panel；页面为独立静态文件（`webview/assist.css`、`assist.body.html`、页脚本 `assist.js` 与纯逻辑脚本 `assistModbus.js`），`buildHtml()` 运行时读取组装——CSP nonce + 内联样式机制不变；文案宿主侧 `l10n.t` 定值后经 JSON 岛（`window.__ASSIST__`）下发、`data-l` 元素由页脚本启动填充（webview 无 l10n 运行时——对齐 ConsoleView 先例）；
 - 宿主 → 页：
 
 | 消息 | 负载 | 时机 |
@@ -177,8 +324,8 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 
 `file` 为 `{name, total, index, active, paused}`，未装载文件时缺省。`seq.active` 表示顺序发送是否运行中。当前版本宿主虽下发 `init` 与 `state.truncated`，但页脚本未消费（页内截断计数由页端自维护）。
 
-- 页 → 宿主：`ready`（页就绪/重载握手，宿主回 `init` + 全量重放）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop` / `seqSend` / `seqStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1）；
-- 断开后（`state.connection` 转入 `closed`）：页内横幅提示「已断开」，并禁用发送区、记录与桥开关、文件选择与三个操作按钮、间隔输入框、全部槽控件与顺序发送控件，槽循环按钮与顺序发送按钮文案复位；面板保留可回看。
+- 页 → 宿主：`ready`（页就绪/重载握手，宿主回 `init` + 全量重放）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop` / `seqSend` / `seqStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1），Modbus 模式切换与组帧亦同（§5.6），组帧结果经 `sendHex` 发出；
+- 断开后（`state.connection` 转入 `closed`）：页内横幅提示「已断开」，并禁用发送区（含 Modbus 组帧栏的输入框与发送按钮）、记录与桥开关、文件选择与三个操作按钮、间隔输入框、全部槽控件与顺序发送控件，槽循环按钮与顺序发送按钮文案复位；面板保留可回看。
 
 ## 9. 树视图双连接入口
 
@@ -197,14 +344,14 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 
 ## 11. 配置
 
-**零新增设置项**。行尾符、显示模式、时间戳显示开关、发送键、发送历史、发送槽内容与间隔值均为页内会话态；渲染上限（5000 条）与批刷间隔（100ms）为模块常量；编码固定 UTF-8 + HEX。
+**零新增设置项**。行尾符、显示模式、时间戳显示开关、发送键、发送历史、发送槽内容、间隔值、Modbus 模式开关与组帧栏内容均为页内会话态；渲染上限（5000 条）与批刷间隔（100ms）为模块常量；编码固定 UTF-8 + HEX。
 
 ## 12. 测试
 
 | 层 | 用例面 |
 |---|---|
-| 单测（纯逻辑，零桩） | AssistBuffer：push / drain / seq 单调 / 上限截断与缺口计数 / 双向 dir；发送侧纯函数：行尾符应用矩阵、字面转义解释、HEX 解析（大小写与空白容忍、奇数半字节与非法字符拒绝） |
-| 单测（vscode 模块桩） | DataRecorder：行格式、RX 广播与 TX 直调、懒建文件、空 chunk 跳过、按大小分割、写盘失败语义；页脚本守卫（直读 webview/assist.js 可解析、无插值残留）与 data-l 完整性守卫（data-l 键 ⊆ 宿主 L 表） |
+| 单测（纯逻辑，零桩） | AssistBuffer：push / drain / seq 单调 / 上限截断与缺口计数 / 双向 dir；发送侧纯函数：行尾符应用矩阵、字面转义解释、HEX 解析（大小写与空白容忍、奇数半字节与非法字符拒绝）；AssistModbus：CRC 向量、字段解析与边界、组帧、帧长规则、流式识别、色相计算，配色对比度守卫直读 assist.css，深浅两套底色对全部取值不低于 4.5:1（§5.6） |
+| 单测（vscode 模块桩） | DataRecorder：行格式、RX 广播与 TX 直调、懒建文件、空 chunk 跳过、按大小分割、写盘失败语义；页脚本守卫（直读 webview/assist.js 与 assistModbus.js 可解析、无插值残留）与 data-l 完整性守卫（data-l 键 ⊆ 宿主 L 表） |
 | 集成 | `connect(mode='assist')` 生命周期与默认 mode 兼容、重连新缓冲、`.dat` 落盘、桥客户端字节入面板与记录、槽单发与槽循环、顺序发送（快照轮发 / 循环回首 / 幂等拒绝 / 空槽跳过）、文件一次性原发与逐行循环播放、逐行暂停继续与停止复位、记录开关消息经页面消息入口生效 |
 
 面板 UI 交互（按钮 / 滚动 / 布局）归人工验证；用例清单与计数登记 [../Test/开发测试体系.md](../Test/开发测试体系.md) §4 与 §6.10。
@@ -215,7 +362,9 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 - 热切换（Terminal ⇄ Assist 不经断开直换）；
 - 全局宏支持（Terminal 专属，语义与核查结论见 §3）；
 - 面板跨窗口重载持久化（与 Terminal 一致）；
-- DTR/RTS 控制线（需 HAL 契约扩展）；
+- DTR/RTS 手动控制入口——HAL 控制线能力见 [SerialPortHal设计.md](../Hal/SerialPortHal设计.md) §3.6，面板不提供操作入口；
+- Modbus 主站语义（轮询、请求响应配对、寄存器表）——Modbus 模式只做帧的组帧与识别；
+- 分块到达的帧做拼接显示或高亮——只高亮从条目第一个字节开始、在本条目内收全的帧；
 - 设备枚举与连接生命周期管理（设备须先由用户连接——人在环上）。
 
 ## 14. 组件结构
@@ -269,9 +418,18 @@ classDiagram
         公共工厂（Terminal 与 Assist 共用）
         +start() / stop() / detach()
     }
+    class AssistModbus {
+        <<WebviewScript>>
+        CRC / 字段解析 / 组帧 / 帧识别 / 色相
+        +crc16(bytes)
+        +parseAddress(text) / parseFunctionCode(text) / parseData(text)
+        +composeFrame(address, functionCode, data)
+        +analyseEntry(bytes, dir, pending)
+        +chipHue(value, role)
+    }
     class AssistPanel {
         <<WebviewPanel>>
-        三显示 / 发送区 / 发送槽 / 文件发送 / 页内记录与桥开关
+        三显示 / 发送区 / 发送槽 / 文件发送 / 页内记录与桥开关 / Modbus 模式
     }
     SerialPortAssist --|> SerialPortConsumer
     SerialPortDataRecorder --|> SerialPortConsumer
@@ -280,6 +438,7 @@ classDiagram
     SerialPortConnectionService --> SerialPortTerminal : mode='terminal' 工厂注入（默认）
     SerialPortAssist --> SerialPortAssistBuffer : 持有
     SerialPortAssist --> AssistPanel : 创建并推送
+    AssistPanel --> AssistModbus : 页内调用
     SerialPortAssist --> SerialPortDataRecorder : 创建并托管（面板发送与桥出站回调直调 recordTx）
     SerialPortAssist --> AgentBridgeSession : 创建（透传模式）
     AgentBridgeSession --> SerialPortAgentBridge : 构造并注册到连接
