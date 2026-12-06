@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.5]
+
+### Added
+- The Modbus RTU mode of Serial Port Assist gains error frame colouring: received exception responses and frames failing the checksum get a red or yellow row background with a bold direction marker, so a failing frame stands out in a stream
+
 ## [1.7.4]
 
 ### Added

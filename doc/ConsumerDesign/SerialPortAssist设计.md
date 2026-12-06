@@ -1,6 +1,6 @@
 # SerialPortAssist（串口助手）设计
 
-> 状态：已实现（产品 1.6.0–1.6.17；Modbus 模式的组帧输入与回显高亮见 1.7.3、1.7.4，错误帧着色为设计定稿）｜ 目录：`src/SerialPortConsumer/SerialPortAssist/` ｜ 规范：[SerialPortConsumer设计.md](SerialPortConsumer设计.md) ｜ 上位文档：[../总体架构.md](../总体架构.md) ｜ 关联：[SerialPortAgentBridge设计.md](SerialPortAgentBridge设计.md)、[SerialPortLogRecorder设计.md](SerialPortLogRecorder设计.md)、[SerialPortMacroSender设计.md](SerialPortMacroSender设计.md)
+> 状态：已实现（产品 1.6.0–1.6.17；Modbus 模式见 1.7.3–1.7.5）｜ 目录：`src/SerialPortConsumer/SerialPortAssist/` ｜ 规范：[SerialPortConsumer设计.md](SerialPortConsumer设计.md) ｜ 上位文档：[../总体架构.md](../总体架构.md) ｜ 关联：[SerialPortAgentBridge设计.md](SerialPortAgentBridge设计.md)、[SerialPortLogRecorder设计.md](SerialPortLogRecorder设计.md)、[SerialPortMacroSender设计.md](SerialPortMacroSender设计.md)
 
 ## 1. 定位（需求来源：2026-11-07 用户需求；2026-11-23 设计定稿）
 
@@ -186,7 +186,7 @@ class SerialPortAssist extends SerialPortConsumer {
 | `01 03 14 00 05 0a` 与其余 19 字节分两条到达 | RX | 两条都不高亮、不着色 |
 | `68 65 6c 6c 6f 0d 0a` | RX | 未识别：不着色 |
 
-**着色与配色**：正常收发保持现有方向色。异常响应的 RX 与校验失败的 RX 把左缘方向色条与方向标记改为红、黄，HEX 内容颜色不变；TX 从不着色。地址与功能码各占一个色块，色相按字节值以黄金角 137.508° 步进分布，功能码再偏移 180° 以区分两种角色；异常响应的功能码按低 7 位取色，与其请求同色。
+**着色与配色**：正常收发保持现有方向色。异常响应的 RX 与校验失败的 RX 整行铺主题的校验提示底色、左缘方向色条加粗到 3px 并改为红、黄、方向标记加粗同色，行内文字颜色与位置不变；高对比度主题没有校验提示底色，只保留加粗的色条与方向标记。TX 从不着色。地址与功能码各占一个色块，色相按字节值以黄金角 137.508° 步进分布，功能码再偏移 180° 以区分两种角色；异常响应的功能码按低 7 位取色，与其请求同色。
 
 | `body` 主题类名 | 色块样式 |
 |---|---|

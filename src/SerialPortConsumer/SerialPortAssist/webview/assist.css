@@ -85,3 +85,11 @@ input[type="checkbox"] { accent-color: var(--vscode-button-background); margin: 
 .chip { padding: 0 3px; border-radius: 3px; background: hsl(var(--chip-h), 55%, 30%); color: #ffffff; }
 body.vscode-light .chip { background: hsl(var(--chip-h), 55%, 84%); color: #000000; }
 body.vscode-high-contrast .chip { background: none; color: var(--vscode-foreground); outline: 1px solid hsl(var(--chip-h), 90%, 55%); }
+/* 错误帧要一眼可见：整行铺主题的校验提示底色，色条加粗 1px 时左内边距同步减 1px，行内文字不位移 */
+#data .row.rx.mb-err { padding-left: 5px; border-left-width: 3px; border-left-color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); }
+#data .row.rx.mb-err .dir { color: var(--vscode-errorForeground); font-weight: 700; }
+#data .row.rx.mb-crc { padding-left: 5px; border-left-width: 3px; border-left-color: var(--vscode-editorWarningForeground); background: var(--vscode-inputValidation-warningBackground); }
+#data .row.rx.mb-crc .dir { color: var(--vscode-editorWarningForeground); font-weight: 700; }
+/* 高对比主题没有校验提示底色，只保留加粗的色条与方向标记 */
+body.vscode-high-contrast #data .row.rx.mb-err,
+body.vscode-high-contrast #data .row.rx.mb-crc { background: none; }

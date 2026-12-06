@@ -85,6 +85,10 @@
     const row = document.createElement('div');
     const dual = mode === 'mixed' && !modbus;
     row.className = 'row ' + entry.dir + (dual ? ' dual' : '');
+    // 错误帧只给 RX 着色：异常响应红、校验失败黄，仅方向色条与方向标记变色，TX 不着色
+    if (modbus && entry.dir === 'rx' && entry.mb.status !== 'plain') {
+      row.classList.add(entry.mb.status === 'exception' ? 'mb-err' : 'mb-crc');
+    }
     const ts = document.createElement('span');
     ts.className = 'ts';
     ts.textContent = formatTs(entry.ts);
