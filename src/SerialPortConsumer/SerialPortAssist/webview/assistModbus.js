@@ -123,6 +123,15 @@
         continue;
       }
       if (complete > 0 || oversize) {
+        // 规约长度对不上时，整条目仍可能是自洽的帧：厂商常用标准功能码承载非标长度，
+        // 组帧栏也不限制功能码对应的数据长度。整条目 CRC 通过就按一帧处理。
+        const rest = stream.length - start;
+        if (rest <= FRAME_MAX && crcValid(stream, start, rest)) {
+          if (start === base) { head = true; }
+          if (isException(functionCode)) { mark('exception'); }
+          start = stream.length;
+          break;
+        }
         mark(isException(functionCode) ? 'exception' : 'crc-error');
         start = oversize ? stream.length : start + complete;
         continue;

@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.7]
+
+### Fixed
+- Modbus RTU frame recognition in Serial Port Assist now checks the whole entry once more when neither spec length holds, so frames that use a standard function code with a non-standard length are no longer reported as checksum failures
+
 ## [1.7.6]
 
 ### Changed

@@ -247,4 +247,16 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
       assert.ok(worst >= 4.5, `${selector} contrast drops to ${worst.toFixed(2)}:1`);
     }
   });
+
+  it('#17 analyseEntry falls back to the whole entry when spec lengths fail', () => {
+    // 17 字节、功能码 02：请求按规约固定 8 字节、响应需 5 + 0x46 = 75 字节，两条长度都不成立，
+    // 但整条 CRC 正确——厂商常用标准功能码承载非标长度，此时按一帧高亮且不判错
+    const frame = bytes('01 02 46 54 98 49 84 61 98 49 19 81 98 19 08 7c d8');
+    assert.equal(frame.length, 17);
+    assert.equal(modbus.crc16(frame), 0);
+    const result = modbus.analyseEntry(frame, 'rx', null);
+    assert.deepEqual({ head: result.head, status: result.status, pending: result.pending }, { head: true, status: 'plain', pending: null });
+    assert.deepEqual(outcomes('tx', [frame]), ['head plain 0']);
+    assert.deepEqual(outcomes('rx', [flipLastByte(frame)]), ['- crc-error 0']);
+  });
 });
