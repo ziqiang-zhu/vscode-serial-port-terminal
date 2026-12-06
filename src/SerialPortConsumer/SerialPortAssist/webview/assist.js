@@ -50,60 +50,67 @@
     return text.endsWith('\n') ? text.slice(0, -1) : text;
   };
 
-  // HEX 栏内容：Modbus 模式固定显示十六进制，有效帧的地址与功能码做成色块——色相按
-  // 字节值写入自定义属性，底色与文字色由样式表按主题选择；其余情况沿用显示模式。
-  const fillHexCell = (cell, entry, dual) => {
-    if (!modbus) {
-      cell.textContent = dual || mode === 'hex' ? toHex(entry.bytes) : shownText(entry.bytes);
+  // Modbus 模式的行内容：按文本原样显示 ASCII 帧，地址与功能码的十六进制字符对做成色块。
+  // 色相按解码值写入自定义属性，底色与文字色由样式表按主题选择。
+  const fillMbCell = (cell, item) => {
+    const text = shownText(item.bytes);
+    const chips = item.mb ? item.mb.chips : [];
+    if (chips.length === 0) {
+      cell.textContent = text;
       return;
     }
-    if (!entry.mb.head) {
-      cell.textContent = toHex(entry.bytes);
-      return;
-    }
-    const hex = (byte) => byte.toString(16).padStart(2, '0');
+    const starts = new Map(chips.map((chip) => [chip.at, chip]));
     const parts = [];
-    entry.bytes.forEach((byte, index) => {
-      if (index > 0) { parts.push(' '); }
-      if (index < 2) {
-        const chip = document.createElement('span');
-        chip.className = 'chip';
-        chip.style.setProperty('--chip-h', String(Modbus.chipHue(index === 1 ? byte & 0x7f : byte, index === 1 ? 'fc' : 'addr')));
-        chip.textContent = hex(byte);
-        parts.push(chip);
-      } else {
-        parts.push(hex(byte));
+    let index = 0;
+    while (index < text.length) {
+      const chip = starts.get(index);
+      if (!chip) {
+        parts.push(text[index]);
+        index += 1;
+        continue;
       }
-    });
+      const slice = text.slice(index, index + chip.len);
+      const value = parseInt(slice, 16);
+      const element = document.createElement('span');
+      element.className = 'chip';
+      element.style.setProperty('--chip-h', String(Modbus.chipHue(chip.role === 'fc' ? (value & 0x7f) : value, chip.role)));
+      element.textContent = slice;
+      parts.push(element);
+      index += chip.len;
+    }
     cell.append(...parts);
   };
 
   // 行渲染：HEX / 文本模式单栏（ts + dir + 内容）；混合模式双栏 grid（左 = HEX、
   // 右 = 文本，中缝竖线分隔）——内容两栏等宽，跨条目对齐；回显区过窄时由样式
   // 切换为上下堆叠。每条数据左缘的方向色条贯穿其全部显示行。
-  const makeRow = (entry) => {
+  const makeRow = (item) => {
     const row = document.createElement('div');
     const dual = mode === 'mixed' && !modbus;
-    row.className = 'row ' + entry.dir + (dual ? ' dual' : '');
+    row.className = 'row ' + item.dir + (dual ? ' dual' : '');
     // 错误帧只给 RX 着色：异常响应红、校验失败黄，仅方向色条与方向标记变色，TX 不着色
-    if (modbus && entry.dir === 'rx' && entry.mb.status !== 'plain') {
-      row.classList.add(entry.mb.status === 'exception' ? 'mb-err' : 'mb-crc');
+    if (modbus && item.dir === 'rx' && item.mb && item.mb.status !== 'plain') {
+      row.classList.add(item.mb.status === 'exception' ? 'mb-err' : 'mb-crc');
     }
     const ts = document.createElement('span');
     ts.className = 'ts';
-    ts.textContent = formatTs(entry.ts);
+    ts.textContent = formatTs(item.ts);
     const dir = document.createElement('span');
     dir.className = 'dir';
-    dir.textContent = entry.dir.toUpperCase();
+    dir.textContent = item.dir.toUpperCase();
     row.append(ts, dir);
     const hexCell = document.createElement('span');
     hexCell.className = 'cellHex';
-    fillHexCell(hexCell, entry, dual);
+    if (modbus) {
+      fillMbCell(hexCell, item);
+    } else {
+      hexCell.textContent = dual || mode === 'hex' ? toHex(item.bytes) : shownText(item.bytes);
+    }
     row.append(hexCell);
     if (dual) {
       const textCell = document.createElement('span');
       textCell.className = 'cellText';
-      textCell.textContent = shownText(entry.bytes);
+      textCell.textContent = shownText(item.bytes);
       row.append(textCell);
     }
     return row;
@@ -115,8 +122,10 @@
 
   const refreshRows = () => {
     dataEl.textContent = '';
-    for (const entry of entries) {
-      dataEl.append(makeRow(entry));
+    const source = modbus ? mbScreenRows : entries;
+    for (const item of source) {
+      item.el = makeRow(item);
+      dataEl.append(item.el);
     }
     updateNotice();
   };
@@ -125,14 +134,19 @@
     if (entries.length === 0) { dataEl.textContent = ''; }
     for (const entry of list) {
       entries.push(entry);
-      if (modbus) { classifyMb(entry); }
-      dataEl.append(makeRow(entry));
+      if (modbus) {
+        feedMbEntry(entry);
+      } else {
+        const row = makeRow(entry);
+        entry.el = row;
+        dataEl.append(row);
+      }
     }
     if (entries.length > RENDER_LIMIT) {
       const drop = entries.length - RENDER_LIMIT;
       entries.splice(0, drop);
       hidden += drop;
-      refreshRows();
+      if (!modbus) { refreshRows(); }
     }
     updateNotice();
     if (!paused) { dataEl.scrollTop = dataEl.scrollHeight; }
@@ -276,15 +290,85 @@
   const mbRowsEl = document.getElementById('mbRows');
   const mbErrorEl = document.getElementById('mbError');
   const mbRows = [];
-  let mbPending = null;   // 上一条 RX 未收全的帧：只用于识别，不拼接显示
-  const classifyMb = (entry) => {
-    const result = Modbus.analyseEntry(entry.bytes, entry.dir, entry.dir === 'rx' ? mbPending : null);
-    if (entry.dir === 'rx') { mbPending = result.pending; }
-    entry.mb = { head: result.head, status: result.status };
+  // Modbus 模式的显示行按 ASCII 帧切分：一帧一行。分帧器按 ':' 与 CR/LF 切段，
+  // 跨块到达的半个帧先以 partial 行显示，收全后替换成带色块的帧行。
+  const mbSplitters = { rx: Modbus.createAsciiSplitter(), tx: Modbus.createAsciiSplitter() };
+  const mbScreenRows = [];
+  const mbPartial = { rx: null, tx: null };
+  const toText = (bytes) => {
+    let text = '';
+    for (const byte of bytes) { text += String.fromCharCode(byte); }
+    return text;
   };
-  const classifyMbRows = () => {
-    mbPending = null;
-    for (const entry of entries) { classifyMb(entry); }
+  const toByteList = (text) => {
+    const list = [];
+    for (let i = 0; i < text.length; i += 1) { list.push(text.charCodeAt(i)); }
+    return list;
+  };
+  const appendMbScreenRow = (row) => {
+    mbScreenRows.push(row);
+    row.el = makeRow(row);
+    dataEl.append(row.el);
+    if (mbScreenRows.length > RENDER_LIMIT) {
+      const drop = mbScreenRows.length - RENDER_LIMIT;
+      for (const dropped of mbScreenRows.splice(0, drop)) {
+        if (dropped.el) { dropped.el.remove(); }
+        if (mbPartial[dropped.dir] === dropped) { mbPartial[dropped.dir] = null; }
+      }
+      hidden += drop;
+    }
+  };
+  const settleMbPartial = (dir) => {
+    const row = mbPartial[dir];
+    if (!row) { return; }
+    if (row.el) { row.el.remove(); }
+    const index = mbScreenRows.indexOf(row);
+    if (index !== -1) { mbScreenRows.splice(index, 1); }
+    mbPartial[dir] = null;
+  };
+  const updateMbPartial = (dir, text, ts) => {
+    if (text.length === 0) {
+      settleMbPartial(dir);
+      return;
+    }
+    const bytes = toByteList(text);
+    const existing = mbPartial[dir];
+    if (!existing) {
+      const row = { ts, dir, bytes, mb: null, el: null };
+      mbPartial[dir] = row;
+      appendMbScreenRow(row);
+      return;
+    }
+    existing.bytes = bytes;
+    const next = makeRow(existing);
+    if (existing.el) { existing.el.replaceWith(next); }
+    existing.el = next;
+  };
+  const feedMbEntry = (entry) => {
+    const result = mbSplitters[entry.dir].push(toText(entry.bytes));
+    for (const segment of result.rows) {
+      const row = { ts: entry.ts, dir: entry.dir, bytes: toByteList(segment.text), mb: null, el: null };
+      if (segment.kind === 'frame') {
+        const chips = [];
+        if (segment.address !== undefined) {
+          chips.push({ at: 1, len: 2, role: 'addr' }, { at: 3, len: 2, role: 'fc' });
+        }
+        row.mb = { status: segment.status, chips };
+      }
+      appendMbScreenRow(row);
+    }
+    updateMbPartial(entry.dir, result.partial, entry.ts);
+  };
+  const resetMbScreen = () => {
+    mbSplitters.rx.reset();
+    mbSplitters.tx.reset();
+    mbPartial.rx = null;
+    mbPartial.tx = null;
+    mbScreenRows.length = 0;
+  };
+  const rebuildMbScreen = () => {
+    resetMbScreen();
+    for (const entry of entries) { feedMbEntry(entry); }
   };
   const setMbRowsEnabled = (enabled) => {
     for (const row of mbRows) {
@@ -309,8 +393,9 @@
     const functionCode = Modbus.parseFunctionCode(row.fc.value);
     const parsed = Modbus.parseData(row.data.value);
     const data = parsed.ok ? parsed.bytes : null;
+    // 校验栏显示 LRC 单字节：地址到数据求和的两补码
     row.crc.value = address !== null && functionCode !== null && data !== null
-      ? toHex(Modbus.composeFrame(address, functionCode, data).slice(-2))
+      ? Modbus.lrc([address, functionCode].concat(data)).toString(16).padStart(2, '0').toUpperCase()
       : '';
     return { address, functionCode, data, dataReason: parsed.ok ? null : parsed.reason };
   };
@@ -322,18 +407,22 @@
     row.addr.classList.toggle('invalid', badAddress);
     row.fc.classList.toggle('invalid', badFunctionCode);
     row.data.classList.toggle('invalid', dataReason !== null);
-    // 提示取地址、功能码、数据顺序上第一个非法栏的文案；数据栏再区分非法字符与超过上限
+    // 提示取地址、功能码、数据顺序上第一个非法栏的文案；数据栏再区分奇数字符与超过上限
     const error = badAddress ? L.mbErrAddress
       : badFunctionCode ? L.mbErrFunctionCode
       : dataReason === 'too-long' ? L.mbErrDataLong
-      : dataReason === 'invalid-char' ? L.mbErrData
+      : dataReason === 'odd-length' ? L.mbErrDataOdd
       : '';
     if (error !== '') {
       mbErrorEl.textContent = error;
       return;
     }
     mbErrorEl.textContent = '';
-    vscode.postMessage({ type: 'sendHex', text: toHex(Modbus.composeFrame(address, functionCode, data)) });
+    // 组帧结果按 ASCII 发出：':' + 十六进制 + LRC + CRLF，外层仍是宿主既有的 HEX 发送通路
+    const frame = Modbus.composeAsciiFrame(address, functionCode, data);
+    const frameBytes = [];
+    for (let i = 0; i < frame.length; i += 1) { frameBytes.push(frame.charCodeAt(i)); }
+    vscode.postMessage({ type: 'sendHex', text: toHex(frameBytes) });
   };
   // 数据栏按两位一组显示：改写后把光标放回第 n 个非空白字符之后，空格不参与计数
   const applyMbDataValue = (input, nextValue, caretChars) => {
@@ -351,21 +440,20 @@
   const addMbRow = (after) => {
     if (mbRows.length >= Modbus.MAX_ROWS) { return undefined; }
     // 栏目名以占位文字显示在输入框内，与输入栏发送框的做法相同
-    const makeInput = (className, maxLength, placeholder) => {
+    const makeInput = (className, placeholder) => {
       const input = document.createElement('input');
       input.type = 'text';
       input.className = className;
-      if (maxLength > 0) { input.maxLength = maxLength; }
       input.placeholder = placeholder;
       input.disabled = closed;
       return input;
     };
     const row = {
       plus: document.createElement('button'),
-      addr: makeInput('mbAddr', 2, L.mbAddress),
-      fc: makeInput('mbFc', 2, L.mbFunctionCode),
-      data: makeInput('mbData', 0, L.mbData),
-      crc: makeInput('mbCrc', 0, L.mbCrc),
+      addr: makeInput('mbAddr', L.mbAddress),
+      fc: makeInput('mbFc', L.mbFunctionCode),
+      data: makeInput('mbData', L.mbData),
+      crc: makeInput('mbCrc', L.mbCrc),
       sendBtn: document.createElement('button'),
       delBtn: document.createElement('button'),
       el: document.createElement('div'),
@@ -402,10 +490,11 @@
       syncMbButtons();
     });
     row.sendBtn.addEventListener('click', () => { sendMbRow(row); });
-    // 地址与功能码同样只接受十六进制字符：键盘拦非十六进制单字符，粘贴带入的非法字符一并剥掉
+    // 三栏只接受十六进制字符：键盘拦非十六进制单字符，粘贴带入的非法字符一并剥掉；
+    // 数据栏的分隔空格由界面插入，groupHex 统一转大写显示
     for (const input of [row.addr, row.fc]) {
       input.addEventListener('input', () => {
-        const clean = input.value.replace(/[^0-9a-fA-F]/g, '');
+        const clean = input.value.toUpperCase().replace(/[^0-9a-fA-F]/g, '');
         if (clean !== input.value) { input.value = clean; }
         input.classList.remove('invalid');
         mbErrorEl.textContent = '';
@@ -419,8 +508,6 @@
         if (ev.key === 'Enter') { sendMbRow(row); }
       });
     }
-    // 数据栏的分隔空格由界面插入：键盘只接受十六进制字符，空格与其余字符不产生输入；
-    // 粘贴带入的空白与非法字符在 input 里一并清掉
     row.data.addEventListener('input', () => {
       const caretAt = row.data.selectionStart === null ? row.data.value.length : row.data.selectionStart;
       const typed = row.data.value.slice(0, caretAt).replace(/[^0-9a-fA-F]/g, '').length;
@@ -457,8 +544,7 @@
     leftColEl.classList.toggle('modbus', modbus);
     displayModeEl.disabled = modbus;
     if (modbus && mbRows.length === 0) { addMbRow(); }
-    if (entries.length === 0) { return; }
-    if (modbus) { classifyMbRows(); }
+    if (modbus) { rebuildMbScreen(); }
     refreshRows();
     if (!paused) { dataEl.scrollTop = dataEl.scrollHeight; }
   });
@@ -479,7 +565,7 @@
   document.getElementById('btnClear').addEventListener('click', () => {
     entries = [];
     hidden = 0;
-    mbPending = null;
+    resetMbScreen();
     dataEl.textContent = '';
     updateNotice();
   });

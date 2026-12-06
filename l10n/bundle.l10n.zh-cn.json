@@ -142,15 +142,15 @@
   "Send": "发送",
   "Hex input must contain an even number of digits.": "HEX 输入必须是偶数个十六进制字符。",
   "Hex input contains invalid characters.": "HEX 输入包含非法字符。",
-  "Modbus RTU": "Modbus RTU",
+  "Modbus ASCII": "Modbus ASCII",
   "Address": "地址",
   "Function code": "功能码",
   "Data": "数据",
-  "CRC": "校验",
+  "LRC": "LRC",
   "Insert row below": "在下方插入一栏",
   "Remove row": "删除此栏",
   "Address is required and must be 00–F7.": "地址不能为空，且须在 00–F7 之间。",
   "Function code is required and must be 01–7F.": "功能码不能为空，且须在 01–7F 之间。",
-  "Data must be hex characters.": "数据须为十六进制字符。",
+  "Data must contain an even number of hex characters.": "数据须为偶数个十六进制字符。",
   "Data must not exceed 252 bytes.": "数据不能超过 252 字节。"
 }

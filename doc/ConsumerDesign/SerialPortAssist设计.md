@@ -97,7 +97,7 @@ class SerialPortAssist extends SerialPortConsumer {
 | 发送历史 | 历史为页内会话态（点击回填）；循环发送由发送槽的循环开关、顺序发送与文件逐行发送承担，共用控制面板的发送间隔输入框 |
 | 发送键 | 可选 Enter / Shift+Enter（选中组合发送、另一组合插入换行）；Ctrl+Enter 恒发送。页内会话态 |
 | 错误提示 | HEX 输入非法时页内即时校验并标红（不与宿主往返）；宿主侧解析失败经 `sendError` 提示 |
-| Modbus 模式 | 输入栏换成组帧输入，帧经 HEX 发送通路发出，不加行尾符（§5.6） |
+| Modbus 模式 | 输入栏换成组帧输入，帧经 HEX 发送通路发出，帧自带 `CR LF` 结束符（§5.6） |
 
 ### 5.3 发送槽
 
@@ -138,53 +138,48 @@ class SerialPortAssist extends SerialPortConsumer {
 
 ### 5.6 Modbus 模式
 
-面向 Modbus RTU 帧调试的**页内工作模式**：勾选工具栏「Modbus RTU」后，输入栏换成按帧字段分栏的组帧输入，回显区固定为单栏 HEX 并按帧识别结果高亮、着色；取消勾选即恢复原状。模式是页内的组帧与显示辅助，原样收发的数据通路不变，宿主与消息协议零改动——组帧结果以 HEX 文本经 `sendHex` 发出，回显识别只读取页内已有的条目字节。CRC、字段解析、帧识别与色相计算集中在纯逻辑脚本 `webview/assistModbus.js`，页脚本与单元测试共用。
+面向 Modbus ASCII 帧调试的**页内工作模式**：勾选工具栏「Modbus ASCII」后，输入栏换成按帧字段分栏的组帧输入，回显区按 ASCII 帧逐行显示并标注、着色；取消勾选即恢复原状。模式是页内的组帧与显示辅助，原样收发的数据通路不变，宿主与消息协议零改动——组帧结果以 ASCII 帧的字节文本经 `sendHex` 发出。LRC、ASCII 编解码、字段解析、分帧与色相计算集中在纯逻辑脚本 `webview/assistModbus.js`，页脚本与单元测试共用。协议选 ASCII 而非 RTU 的原因：ASCII 用 `:` 与结束符显式界定帧界，不依赖静默时间与长度推断，帧边界可以精确判定。
 
 | 项 | 契约 |
 |---|---|
-| 入口 | 工具栏时间戳勾选项之后的勾选项「Modbus RTU」；页内会话态，默认关，断开态保持可用 |
+| 入口 | 工具栏时间戳勾选项之后的勾选项「Modbus ASCII」；页内会话态，默认关，断开态保持可用 |
 | 输入栏 | 开启后普通输入栏整体隐藏，改显示组帧输入栏；组帧栏内容驻留页面，退出再进入不丢失 |
-| 回显区 | 开启后固定为单栏 HEX，显示模式下拉置灰并保留原选择，退出后按原选择重绘 |
-| 控制面板 | 文件发送、发送槽与顺序发送不变，仍按原样发送字节，其发出的帧同样参与回显识别 |
+| 回显区 | 开启后按 ASCII 帧一行一帧显示帧的原始字符；帧外字节各成一行；显示模式下拉置灰并保留原选择，退出后按原选择重绘 |
+| 控制面板 | 文件发送、发送槽与顺序发送不变，仍按原样发送字节（不编码为 ASCII），其发出的字节按普通文本显示 |
 | 实现 | 开关只切换 `#leftCol` 上的 `modbus` 类，输入栏的显隐由样式表决定 |
 
-**组帧输入**：至少一栏、至多八栏，进入模式时尚无组帧栏则创建一栏空的。每栏自左至右为「+」、地址、功能码、数据、校验、发送、删除，栏目名以占位文字显示在各自输入框内，与输入栏发送框的做法相同。栏内控件横向排列、宽度不足时换行，栏间距 6px；栏数不限高、不做内部滚动。
+**组帧输入**：至少一栏、至多八栏，进入模式时尚无组帧栏则创建一栏空的。每栏自左至右为「+」、地址、功能码、数据、LRC、发送、删除，栏目名以占位文字显示在各自输入框内，与输入栏发送框的做法相同。栏内控件横向排列、宽度不足时换行，栏间距 6px；栏数不限高、不做内部滚动。
 
 | 栏 | 必填 | 取值 | 说明 |
 |---|---|---|---|
 | 地址 | 是 | `00`–`F7` | 留空拒绝，避免成为地址 `00` 的广播；显式输入 `00` 允许 |
 | 功能码 | 是 | `01`–`7F` | 留空与越界均拒绝 |
-| 数据 | 否 | 0–252 字节的 HEX | 输入框内每两位自动分隔成一组，分隔空格由界面插入；末位半字节按高位补 0 发送；大小写不敏感 |
-| 校验 | — | 只读，不可选中 | 其余三栏合法时实时显示 CRC 两字节、低字节在前，否则留空并显示栏目名占位文字 |
+| 数据 | 否 | 0–252 字节的十六进制字符 | 只接受十六进制字符（键盘拦截、粘贴剥除），每两位自动插入分隔空格并统一转大写显示；发送时按十六进制解析，空白只作分隔，奇数个字符拒绝发送、不补零 |
+| LRC | — | 只读，不可选中 | 其余三栏合法时实时显示 LRC 单字节（大写十六进制），否则留空并显示栏目名占位文字 |
 
-- **帧格式**：`地址 + 功能码 + 数据 + CRC`；CRC 为 CRC-16/MODBUS，多项式 `0xA001` 反射、初值 `0xFFFF`，逐位计算不查表；
+- **帧格式**：`:` + 每字节两字符十六进制 + LRC，`CR LF` 结束；LRC 为地址到数据逐字节求和的两补码，单字节；十六进制收发都接受大小写，发送用大写，三栏输入统一显示为大写。数据上限 252 字节对应最长 513 字符（含 `:` 与 CRLF），与 RTU 的 ADU 上限一致；
 - **「+」**：点击在该栏下方插入一栏空的。满八栏时各栏「+」置灰；第八行的「+」不显示但保留占位，使各栏输入框对齐。「删除」移除该栏，仅剩一栏时不可删；
-- **发送**：点击「发送」或在地址、功能码、数据任一输入框按 Enter，与发送槽的输入框一致；校验通过后以小写十六进制、单空格分隔的文本经 `sendHex` 发出，走宿主既有的 HEX 发送通路，不加行尾符。发送后不清栏，不进发送历史；
-- **校验失败**：三栏输入框只接受十六进制字符，其余字符无法键入，粘贴带入的非法字符与空白一并剥掉；非法输入框标红，栏下方提示按地址、功能码、数据的顺序取第一个非法栏的文案，数据栏再区分含非法字符与超过 252 字节；末位半字节补 0 不阻断发送；重新输入即清除标红与提示；
+- **发送**：点击「发送」或在地址、功能码、数据任一输入框按 Enter，与发送槽的输入框一致；校验通过后把 ASCII 帧的字符按字节转成十六进制文本（如 `3A 30 31 …`），经 `sendHex` 发出，走宿主既有的 HEX 发送通路。行尾统一用 `CR LF`；发送后不清栏，不进发送历史；
+- **校验失败**：三栏只接受十六进制字符——键盘拦非十六进制单字符，粘贴带入的非法字符一并剥掉；发送时地址、功能码、数据按十六进制解析（数据栏空白只作分隔），非法输入框标红，栏下方提示按地址、功能码、数据的顺序取第一个非法栏的文案，数据栏再区分奇数个字符与超过 252 字节，奇数个字符不补零、不静默改数据；重新输入即清除标红与提示；
 - **断开**：输入框与发送按钮随发送区一并禁用，「+」与删除保持可用。
 
-**回显识别**：对每条条目逐帧扫描，不合并条目、不改变显示内容。地址与功能码高亮的前提是一帧**从条目第一个字节开始、且在本条目内收全**；帧头落在前面条目里的后半段不高亮，未收全的半段也不高亮。
+**回显识别**：按 ASCII 帧分帧，一帧一行。
 
-| 功能码 | 请求长度 | 响应长度 |
-|---|---|---|
-| 01–04 | 8 | 5 + 第 3 字节 |
-| 05、06 | 8 | 8 |
-| 15、16 | 9 + 第 7 字节 | 8 |
-| 最高位置 1，即异常响应 | — | 5 |
-| 其余功能码 | 整个条目 | 整个条目 |
-
-- **主规则与回退**：TX 按请求长度、RX 按响应长度识别；主规则下帧已收全而 CRC 不通过时，换另一方向的长度规则再校验一次，应对总线上出现另一方向的帧。两条长度规则都校验不过时，最后把整个条目当一帧再校验一次——厂商常用标准功能码承载非标长度，整条 CRC 成立即按一帧高亮、不判错。两套规则都给不出长度的功能码，直接按整条目校验；
-- **跨条目续帧**：帧可能分多条到达。RX 未收全的帧带到下一条 RX 接着判断：正确收全的，收全的那一条不着色；校验失败的，错误记在收全的那一条上。续帧只用于识别，不拼接显示；
-- **长度越界**：应有长度超过 RTU 帧上限 256 字节时，直接判为校验失败并停止识别该条目的余下字节；
-- **结果**：每条目得到两个结论：帧头是否为有效帧或异常响应；条目状态为正常、异常响应、校验失败或未识别。一条目含多帧时，任一帧出错，条目状态即为该错误。
+- **分帧**：在字节流里找 `:`，往后找第一个 `CR` 或 `LF`，两者之间即一帧（`CR`、`LF`、`CRLF` 三种结束符都接受）；帧外字节各成一个普通行，不标注；
+- **跨块到达**：帧可能分多条到达。未等到结束符的片段先以一行「进行中」显示，收全后替换成完整的帧行，不丢字节也不产生半帧行；
+- **判定**：帧内字符必须是十六进制且字节数为偶数，最少为地址 + 功能码 + LRC 三字节；LRC 为 0 即通过。功能码最高位为 1 判为异常响应；
+- **大小写**：帧文本按规范以大写收发——三栏输入统一就地转换为大写显示，发送的帧总为大写；接收容忍小写，按原样显示、不强制改写；
+- **长度上限**：帧内容（`:` + 十六进制 + LRC）超过 511 字符仍无结束符时不可能成帧，按帧外字节处理并继续向后找 `:`；
+- **不推断**：不再按功能码推帧长，也不依赖静默时间——帧界完全由 `:` 与结束符给出。
 
 | 条目 | 方向 | 结果 |
 |---|---|---|
-| `01 03 00 00 00 0a c5 cd` | TX | 帧头有效：地址、功能码高亮 |
-| `01 83 02 c0 f1` | RX | 异常响应：高亮并置红 |
-| `02 03 02 00 05 3c 46` | RX | 校验失败：置黄 |
-| `01 03 14 00 05 0a` 与其余 19 字节分两条到达 | RX | 两条都不高亮、不着色 |
-| `68 65 6c 6c 6f 0d 0a` | RX | 未识别：不着色 |
+| `:010300000001FB` | TX | 有效帧：地址 `01`、功能码 `03` 做色块 |
+| `:010300000001fb`（小写） | RX | 容忍小写：照常识别并做色块，按原样显示 |
+| `:0183027A` | RX | 异常响应：色块并整行置红 |
+| `:010300000001FA` | RX | LRC 不符：色块并整行置黄 |
+| `:0103` 与 `00000001FB` 分两块到达 | RX | 先显示进行中的一行，收全后成为完整的帧行 |
+| `boot ok` | RX | 帧外字节：不标注、不置色 |
 
 **着色与配色**：正常收发保持现有方向色。异常响应的 RX 与校验失败的 RX 整行铺主题的校验提示底色、左缘方向色条加粗到 3px 并改为红、黄、方向标记加粗同色，行内文字颜色与位置不变；高对比度主题没有校验提示底色，只保留加粗的色条与方向标记。TX 从不着色。地址与功能码各占一个色块，色相按字节值以黄金角 137.508° 步进分布，功能码再偏移 180° 以区分两种角色；异常响应的功能码按低 7 位取色，与其请求同色。
 
@@ -201,51 +196,49 @@ class SerialPortAssist extends SerialPortConsumer {
 | 成员 | 契约 |
 |---|---|
 | `MAX_ROWS` / `MAX_DATA_BYTES` | 组帧栏上限 8、数据栏字节上限 252 |
-| `crc16(bytes)` | CRC-16/MODBUS，返回 16 位无符号数 |
-| `parseAddress(text)` / `parseFunctionCode(text)` / `parseData(text)` | 一至两位十六进制：地址 `00`–`F7`、功能码 `01`–`7F`，非法返回 `null`；数据返回 `{ ok: true, bytes }` 或 `{ ok: false, reason: 'invalid-char' \| 'too-long' }`，空串得空数组，末位半字节按高位补 0 |
-| `groupHex(text)` | 去空白后每两位分一组、单空格分隔，末位半字节单独成组；只用于输入框显示 |
-| `composeFrame(address, functionCode, data)` | 整帧字节，CRC 低字节在前 |
-| `analyseEntry(bytes, dir, pending)` | `{ head, status, pending }`：帧头是否有效、条目状态、带给下一条 RX 的未收全字节，仅 RX 产出，无则 `null` |
+| `lrc(bytes)` | LRC：逐字节求和的两补码，返回 8 位无符号数 |
+| `parseAddress(text)` / `parseFunctionCode(text)` / `parseData(text)` | 地址与功能码为一至两位十六进制：地址 `00`–`F7`、功能码 `01`–`7F`，非法返回 `null`；数据按十六进制解析，空白只作分隔，奇数个字符返回 reason `'odd-length'`、超过 252 字节返回 `'too-long'`，空串得空数组 |
+| `groupHex(text)` | 数据栏输入框显示：去空白、统一大写、每两位一组单空格分隔 |
+| `composeAsciiFrame(address, functionCode, data)` | ASCII 帧文本：`:` + 大写十六进制 + LRC + `CR LF` |
+| `decodeAsciiFrame(text)` | `{ ok: true, address, functionCode, data }` 或 `{ ok: false, reason }`；LRC 不符时仍给出地址与功能码供标注 |
+| `createAsciiSplitter()` | 分帧器：`push(text)` 返回 `{ rows, partial }`，`reset()` 丢弃未完成片段，`partial` 为当前进行中的片段 |
 | `chipHue(value, role)` | 色相角度，`role` 为 `'addr'` 或 `'fc'` |
 
-帧识别的核心循环如下。`stream` 为待续字节与本条目字节的拼接，`base` 为待续字节数，即本条目首字节在 `stream` 中的位置；`frameLength` 按上表返回帧应有长度，`-1` 表示定长所需字节未到，`0` 表示功能码不在长度规则内；`mark` 只保留第一个错误。
+分帧器的核心循环如下。`rows` 里每段带 `kind`（`frame` 或 `garbage`），帧段还带判定结果与地址、功能码：
 
 ```js
-while (start + 2 <= stream.length) {
-  const fc = stream[start + 1];
-  const lengths = [frameLength(stream, start, rules), frameLength(stream, start, other)];
-  let matched = 0;      // 识别为有效帧时的帧长
-  let complete = 0;     // 已收全但校验不通过时的帧长
-  let oversize = false;
-  for (const length of lengths) {
-    if (length > FRAME_MAX) { oversize = true; continue; }
-    if (length <= 0 || start + length > stream.length) { continue; }
-    if (crcValid(stream, start, length)) { matched = length; break; }
-    complete = complete || length;
+while (index < buffer.length) {
+  const start = buffer.indexOf(':', index);
+  if (start === -1) {
+    rows.push({ kind: 'garbage', text: buffer.slice(index) });
+    break;
   }
-  if (matched > 0) {
-    if (start === base) { head = true; }
-    if (isException(fc)) { mark('exception'); }
-    start += matched;
-    continue;
+  if (start > index) {
+    rows.push({ kind: 'garbage', text: buffer.slice(index, start) });
   }
-  if (complete > 0 || oversize) {
-    mark(isException(fc) ? 'exception' : 'crc-error');
-    start = oversize ? stream.length : start + complete;
-    continue;
+  let end = start + 1;
+  while (end < buffer.length && !isTerminator(buffer.charCodeAt(end))) {
+    end += 1;
   }
-  if (lengths[0] <= 0 && lengths[1] <= 0) {
-    if (start === base && crcValid(stream, start, stream.length - start)) {
-      head = true;
-      if (isException(fc)) { mark('exception'); }
+  if (end >= buffer.length) {
+    const fragment = buffer.slice(start);
+    if (fragment.length > FRAME_CHARS_MAX) {
+      rows.push({ kind: 'garbage', text: fragment.slice(0, FRAME_CHARS_MAX) });
+      index = start + FRAME_CHARS_MAX;
+      continue;
     }
-    start = stream.length;
+    carry = fragment;
+    break;
   }
-  break;
+  rows.push(frameRow(buffer.slice(start, end)));
+  index = end;
+  while (index < buffer.length && isTerminator(buffer.charCodeAt(index))) {
+    index += 1;
+  }
 }
 ```
 
-页脚本只在 Modbus 模式下识别：开启时对既有条目按序识别一遍，之后每条新条目识别一次，结果挂在条目上，重绘不重复识别；清屏时丢弃待续字节。
+页脚本只在 Modbus 模式下分帧：开启时把既有条目按序重新喂给分帧器，之后每条新条目喂一次；未完成的片段先显示为「进行中」的一行，收全后替换为完整的帧行；清屏时重置分帧器并丢弃进行中的行。
 
 发送一帧：
 
@@ -259,16 +252,16 @@ sequenceDiagram
     P->>M: parseAddress / parseFunctionCode / parseData
     M-->>P: 字段字节或 null
     alt 三栏均合法
-        P->>M: composeFrame
-        M-->>P: 整帧字节
-        P->>H: sendHex，text 为帧的 HEX 文本
+        P->>M: composeAsciiFrame
+        M-->>P: ASCII 帧文本（含 CR LF）
+        P->>H: sendHex，text 为帧字符的十六进制
         H->>H: 既有 HEX 发送通路，记录 TX 并入缓冲
     else 存在非法栏
         P->>P: 标红并在栏下方提示
     end
 ```
 
-回显识别：
+回显分帧：
 
 ```mermaid
 sequenceDiagram
@@ -277,10 +270,10 @@ sequenceDiagram
     participant M as assistModbus.js
     H->>P: append，每 100ms 批刷
     loop 每条新条目
-        P->>M: analyseEntry(字节, 方向, 待续字节)
-        M-->>P: head、status、pending
+        P->>M: splitter.push(条目文本)
+        M-->>P: rows（帧或帧外字节）、partial
     end
-    P->>P: makeRow：head 为真则地址、功能码做成色块；RX 且 status 为错误则加着色类
+    P->>P: 帧行按地址与功能码做色块，异常与坏 LRC 加着色类；partial 显示为进行中的一行
 ```
 
 ## 6. SerialPortDataRecorder（依附型 Consumer）
@@ -351,7 +344,7 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 
 | 层 | 用例面 |
 |---|---|
-| 单测（纯逻辑，零桩） | AssistBuffer：push / drain / seq 单调 / 上限截断与缺口计数 / 双向 dir；发送侧纯函数：行尾符应用矩阵、字面转义解释、HEX 解析（大小写与空白容忍、奇数半字节与非法字符拒绝）；AssistModbus：CRC 向量、字段解析与边界、组帧、帧长规则、流式识别、色相计算，配色对比度守卫直读 assist.css，深浅两套底色对全部取值不低于 4.5:1（§5.6） |
+| 单测（纯逻辑，零桩） | AssistBuffer：push / drain / seq 单调 / 上限截断与缺口计数 / 双向 dir；发送侧纯函数：行尾符应用矩阵、字面转义解释、HEX 解析（大小写与空白容忍、奇数半字节与非法字符拒绝）；AssistModbus：LRC 向量、字段解析与边界、组帧（含 CRLF）、解帧与失败原因、流式分帧（跨块 / 多帧 / 结束符 / 帧外字节）、输入分组显示、色相计算，配色对比度守卫直读 assist.css，深浅两套底色对全部取值不低于 4.5:1（§5.6） |
 | 单测（vscode 模块桩） | DataRecorder：行格式、RX 广播与 TX 直调、懒建文件、空 chunk 跳过、按大小分割、写盘失败语义；页脚本守卫（直读 webview/assist.js 与 assistModbus.js 可解析、无插值残留）与 data-l 完整性守卫（data-l 键 ⊆ 宿主 L 表） |
 | 集成 | `connect(mode='assist')` 生命周期与默认 mode 兼容、重连新缓冲、`.dat` 落盘、桥客户端字节入面板与记录、槽单发与槽循环、顺序发送（快照轮发 / 循环回首 / 幂等拒绝 / 空槽跳过）、文件一次性原发与逐行循环播放、逐行暂停继续与停止复位、记录开关消息经页面消息入口生效 |
 
@@ -364,8 +357,9 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 - 全局宏支持（Terminal 专属，语义与核查结论见 §3）；
 - 面板跨窗口重载持久化（与 Terminal 一致）；
 - DTR/RTS 手动控制入口——HAL 控制线能力见 [SerialPortHal设计.md](../Hal/SerialPortHal设计.md) §3.6，面板不提供操作入口；
-- Modbus 主站语义（轮询、请求响应配对、寄存器表）——Modbus 模式只做帧的组帧与识别；
-- 分块到达的帧做拼接显示或高亮——只高亮从条目第一个字节开始、在本条目内收全的帧；
+- Modbus 主站语义（轮询、请求响应配对、寄存器表）——Modbus 模式只做帧的组帧与分帧标注；
+- Modbus RTU 协议的收发与识别——面板按 ASCII 协议工作，RTU 的帧界依赖静默与长度推断，无法精确判定；
+- 帧外字节的标注——只有 `:` 至结束符之间的内容按帧处理，其余按普通文本显示；
 - 设备枚举与连接生命周期管理（设备须先由用户连接——人在环上）。
 
 ## 14. 组件结构
@@ -421,11 +415,12 @@ classDiagram
     }
     class AssistModbus {
         <<WebviewScript>>
-        CRC / 字段解析 / 组帧 / 帧识别 / 色相
-        +crc16(bytes)
+        LRC / 字段解析 / 组帧与解帧 / 分帧 / 色相
+        +lrc(bytes)
         +parseAddress(text) / parseFunctionCode(text) / parseData(text)
-        +composeFrame(address, functionCode, data)
-        +analyseEntry(bytes, dir, pending)
+        +composeAsciiFrame(address, functionCode, data)
+        +decodeAsciiFrame(text)
+        +createAsciiSplitter()
         +chipHue(value, role)
     }
     class AssistPanel {

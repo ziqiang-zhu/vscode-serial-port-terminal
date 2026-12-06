@@ -2,6 +2,11 @@
 
 > 🇬🇧 [English](CHANGELOG.en.md)
 
+## [1.7.8]
+
+### 变更
+- 串口助手 Modbus 模式由 RTU 切换为 Modbus ASCII，帧界由起始符与结束符显式界定、可精确识别；原因：serialport 按块处理数据，无法准确识别 RTU 帧；代价：线上数据量约为原来的两倍
+
 ## [1.7.7]
 
 ### 修复

@@ -3,26 +3,39 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
 
-// 契约（doc/ConsumerDesign/SerialPortAssist设计.md §5.6）：Modbus 模式的纯逻辑与
-// 页脚本共用同一个静态文件 webview/assistModbus.js——该文件不经 tsc 编译，这里直接
-// require 源文件。CRC 为 CRC-16/MODBUS（多项式 0xA001 反射、初值 0xFFFF，帧内低字节
-// 在前）。帧识别为逐帧推进的流式规则：帧可能分多条到达，调用方把未收全的字节带到
-// 下一条。色块配色直读 webview/assist.css。纯函数（零依赖）。
+// 契约（doc/ConsumerDesign/SerialPortAssist设计.md §5.6）：Modbus 模式使用 Modbus ASCII
+// 协议——':' 起始、CR 或 LF 结束、每字节两字符十六进制、LRC 校验，帧界由结束符显式给出。
+// 纯逻辑与页脚本共用同一个静态文件 webview/assistModbus.js，这里直接 require 源文件。
+// 色块配色直读 webview/assist.css。纯函数（零依赖）。
+
+interface AsciiRow {
+  kind: 'frame' | 'garbage';
+  text: string;
+  status?: 'plain' | 'exception' | 'crc-error';
+  address?: number;
+  functionCode?: number;
+}
+
+interface Splitter {
+  reset(): void;
+  readonly partial: string;
+  push(text: string): { rows: AsciiRow[]; partial: string };
+}
 
 interface AssistModbus {
   readonly MAX_ROWS: number;
   readonly MAX_DATA_BYTES: number;
-  crc16(bytes: number[]): number;
+  readonly FRAME_CHARS_MAX: number;
+  lrc(bytes: number[]): number;
   parseAddress(text: string): number | null;
   parseFunctionCode(text: string): number | null;
-  parseData(text: string): { ok: true; bytes: number[] } | { ok: false; reason: 'invalid-char' | 'too-long' };
+  parseData(text: string): { ok: true; bytes: number[] } | { ok: false; reason: 'odd-length' | 'too-long' };
   groupHex(text: string): string;
-  composeFrame(address: number, functionCode: number, data: number[]): number[];
-  analyseEntry(bytes: number[], dir: 'tx' | 'rx', pending: { bytes: number[] } | null): {
-    head: boolean;
-    status: 'plain' | 'exception' | 'crc-error';
-    pending: { bytes: number[] } | null;
-  };
+  composeAsciiFrame(address: number, functionCode: number, data: number[]): string;
+  decodeAsciiFrame(text: string):
+    | { ok: true; address: number; functionCode: number; data: number[] }
+    | { ok: false; reason: string; address?: number; functionCode?: number };
+  createAsciiSplitter(): Splitter;
   chipHue(value: number, role: 'addr' | 'fc'): number;
 }
 
@@ -32,28 +45,15 @@ const webviewDir = path.join(__dirname, '..', '..', '..', 'src', 'SerialPortCons
 
 const modbus = require(path.join(webviewDir, 'assistModbus.js')) as AssistModbus;
 
-const bytes = (text: string): number[] =>
-  text.length === 0 ? [] : text.split(' ').map((pair) => parseInt(pair, 16));
-
-const withCrc = (address: number, functionCode: number, data: number[]): number[] =>
-  modbus.composeFrame(address, functionCode, data);
-
-// 把整帧的最后一个字节改掉，得到校验不通过的帧
-const flipLastByte = (frame: number[]): number[] =>
-  frame.map((byte, index) => (index === frame.length - 1 ? byte ^ 0x01 : byte));
-
-// 按到达顺序识别一串条目，返回「帧头  状态  待续字节数」串，模拟页脚本对待续帧的传递
-const outcomes = (dir: 'tx' | 'rx', chunks: number[][]): string[] => {
-  let pending: { bytes: number[] } | null = null;
-  return chunks.map((chunk) => {
-    const result = modbus.analyseEntry(chunk, dir, dir === 'rx' ? pending : null);
-    if (dir === 'rx') { pending = result.pending; }
-    return (result.head ? 'head ' : '- ') + result.status + ' ' + (result.pending ? result.pending.bytes.length : 0);
-  });
-};
-
-const hexToRgb = (text: string): Rgb =>
-  [1, 3, 5].map((start) => parseInt(text.slice(start, start + 2), 16)) as Rgb;
+// 把分帧结果压成可读字符串：类别|文本|状态|地址|功能码
+const brief = (rows: AsciiRow[]): string[] =>
+  rows.map((row) => [
+    row.kind,
+    row.text,
+    row.status ?? '-',
+    row.address === undefined ? '-' : String(row.address),
+    row.functionCode === undefined ? '-' : String(row.functionCode),
+  ].join('|'));
 
 const hslToRgb = (hue: number, saturation: number, lightness: number): Rgb => {
   const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
@@ -68,6 +68,9 @@ const hslToRgb = (hue: number, saturation: number, lightness: number): Rgb => {
   return [(r + match) * 255, (g + match) * 255, (b + match) * 255];
 };
 
+const hexToRgb = (text: string): Rgb =>
+  [1, 3, 5].map((start) => parseInt(text.slice(start, start + 2), 16)) as Rgb;
+
 // WCAG 对比度：两色的相对亮度之比
 const contrast = (first: Rgb, second: Rgb): number => {
   const channel = (value: number): number => {
@@ -80,31 +83,120 @@ const contrast = (first: Rgb, second: Rgb): number => {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 };
 
-describe('assistModbus（Modbus 组帧纯函数）', () => {
-  it('#1 crc16 matches the standard check value', () => {
-    assert.equal(modbus.crc16(Array.from(Buffer.from('123456789'))), 0x4b37);
+describe('assistModbus（Modbus ASCII 组帧与分帧）', () => {
+  it('#1 lrc matches the specification example', () => {
+    // 规约示例：01 03 00 00 00 01 → LRC 0xFB
+    assert.equal(modbus.lrc([0x01, 0x03, 0x00, 0x00, 0x00, 0x01]), 0xfb);
+    // 含 LRC 的整车求和低 8 位为 0
+    assert.equal(modbus.lrc([0x01, 0x03, 0x00, 0x00, 0x00, 0x01, 0xfb]), 0x00);
+    assert.equal(modbus.lrc([]), 0x00);
   });
 
-  it('#2 crc16 matches known Modbus vectors', () => {
-    // 帧体 → 线上 CRC 两字节（低字节在前），期望值即 高字节 << 8 | 低字节
-    const vectors: Array<[string, number]> = [
-      ['01 03 00 00 00 0a', 0xcdc5],
-      ['01 03 00 00 00 01', 0x0a84],
-      ['01 83 02', 0xf1c0],
-      ['01 06 00 01 00 64', 0xe1d9],
-      ['01 04 00 00 00 02', 0xcb71],
-      ['80 01 00 00', 0x2478],
-    ];
-    for (const [text, expected] of vectors) {
-      assert.equal(modbus.crc16(bytes(text)), expected, text);
+  it('#2 composeAsciiFrame writes the documented frame', () => {
+    assert.equal(modbus.composeAsciiFrame(0x01, 0x03, [0x00, 0x00, 0x00, 0x01]), ':010300000001FB\r\n');
+    assert.equal(modbus.composeAsciiFrame(0x01, 0x07, []), ':0107F8\r\n');
+    assert.equal(modbus.composeAsciiFrame(0xf7, 0x17, [0xaa]), ':F717AA48\r\n');
+    // 发送的帧自带结束符：分帧器必须把它切成一个完整帧，而不是留作进行中片段
+    const result = modbus.createAsciiSplitter().push(modbus.composeAsciiFrame(0x01, 0x03, [0x00, 0x00, 0x00, 0x01]));
+    assert.deepEqual(brief(result.rows), ['frame|:010300000001FB|plain|1|3']);
+    assert.equal(result.partial, '');
+  });
+
+  it('#3 decodeAsciiFrame returns fields for a valid frame', () => {
+    assert.deepEqual(modbus.decodeAsciiFrame(':010300000001FB'), {
+      ok: true,
+      address: 0x01,
+      functionCode: 0x03,
+      data: [0x00, 0x00, 0x00, 0x01],
+    });
+    // 异常响应同样可解，最高位由调用方判断
+    const exception = modbus.decodeAsciiFrame(':0183027A');
+    assert.equal(exception.ok, true);
+    assert.equal(exception.ok && exception.functionCode, 0x83);
+    // 小写十六进制同样接受
+    assert.equal(modbus.decodeAsciiFrame(':010300000001fb').ok, true);
+  });
+
+  it('#4 decodeAsciiFrame reports why a frame is rejected', () => {
+    assert.deepEqual(modbus.decodeAsciiFrame('0103'), { ok: false, reason: 'not-frame' });
+    assert.deepEqual(modbus.decodeAsciiFrame(':01030'), { ok: false, reason: 'odd-length' });
+    assert.deepEqual(modbus.decodeAsciiFrame(':01030Z01FB'), { ok: false, reason: 'invalid-char' });
+    assert.deepEqual(modbus.decodeAsciiFrame(':0103'), { ok: false, reason: 'too-short' });
+    // LRC 不符时仍能给出地址与功能码，供页面标注
+    assert.deepEqual(modbus.decodeAsciiFrame(':010300000001FA'), { ok: false, reason: 'lrc', address: 0x01, functionCode: 0x03 });
+  });
+
+  it('#5 splitter turns one complete frame into one row', () => {
+    const splitter = modbus.createAsciiSplitter();
+    const result = splitter.push(':010300000001FB\r\n');
+    assert.deepEqual(brief(result.rows), ['frame|:010300000001FB|plain|1|3']);
+    assert.equal(result.partial, '');
+    // 接收容忍小写：照常识别，文本按原样保留
+    const lower = splitter.push(':010300000001fb\r\n');
+    assert.deepEqual(brief(lower.rows), ['frame|:010300000001fb|plain|1|3']);
+    assert.equal(lower.rows[0] && lower.rows[0].text, ':010300000001fb');
+  });
+
+  it('#6 splitter keeps a half frame until the terminator arrives', () => {
+    const splitter = modbus.createAsciiSplitter();
+    assert.deepEqual(brief(splitter.push(':0103').rows), []);
+    assert.equal(splitter.partial, ':0103');
+    const result = splitter.push('00000001FB\n');
+    assert.deepEqual(brief(result.rows), ['frame|:010300000001FB|plain|1|3']);
+    assert.equal(result.partial, '');
+  });
+
+  it('#7 splitter handles several frames in one chunk', () => {
+    const splitter = modbus.createAsciiSplitter();
+    const result = splitter.push(':010300000001FB\r\n:01030000000AF2\r\n');
+    assert.deepEqual(brief(result.rows), [
+      'frame|:010300000001FB|plain|1|3',
+      'frame|:01030000000AF2|plain|1|3',
+    ]);
+  });
+
+  it('#8 splitter accepts CR, LF and CRLF as terminator', () => {
+    for (const ending of ['\r', '\n', '\r\n']) {
+      const splitter = modbus.createAsciiSplitter();
+      const result = splitter.push(':010300000001FB' + ending);
+      assert.deepEqual(brief(result.rows), ['frame|:010300000001FB|plain|1|3'], JSON.stringify(ending));
+      assert.equal(result.partial, '');
     }
   });
 
-  it('#3 a composed frame has zero CRC residue', () => {
-    assert.equal(modbus.crc16(modbus.composeFrame(0x01, 0x03, bytes('00 00 00 0a'))), 0);
+  it('#9 splitter reports bytes outside a frame as garbage', () => {
+    const splitter = modbus.createAsciiSplitter();
+    const result = splitter.push('xx:010300000001FB\r\n');
+    assert.deepEqual(brief(result.rows), [
+      'garbage|xx|-|-|-',
+      'frame|:010300000001FB|plain|1|3',
+    ]);
   });
 
-  it('#4 parseAddress accepts 00-F7 and rejects the rest', () => {
+  it('#10 splitter colours a frame whose LRC fails', () => {
+    const splitter = modbus.createAsciiSplitter();
+    const result = splitter.push(':010300000001FA\r\n');
+    assert.deepEqual(brief(result.rows), ['frame|:010300000001FA|crc-error|1|3']);
+  });
+
+  it('#11 splitter drops an unterminated oversized fragment', () => {
+    const splitter = modbus.createAsciiSplitter();
+    const result = splitter.push(':' + 'A'.repeat(modbus.FRAME_CHARS_MAX + 40));
+    assert.ok(result.rows.every((row) => row.kind === 'garbage'));
+    assert.equal(result.partial, '');
+  });
+
+  it('#12 splitter reset drops the pending fragment', () => {
+    const splitter = modbus.createAsciiSplitter();
+    splitter.push(':0103');
+    assert.equal(splitter.partial, ':0103');
+    splitter.reset();
+    assert.equal(splitter.partial, '');
+    // 待续被丢弃后，后段没有起始符，按帧外字节处理
+    assert.deepEqual(brief(splitter.push('00000001FB\n').rows), ['garbage|00000001FB\n|-|-|-']);
+  });
+
+  it('#13 parseAddress accepts 00-F7 and rejects the rest', () => {
     assert.equal(modbus.parseAddress('00'), 0x00);
     assert.equal(modbus.parseAddress('01'), 0x01);
     assert.equal(modbus.parseAddress('f7'), 0xf7);
@@ -115,7 +207,7 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
     }
   });
 
-  it('#5 parseFunctionCode accepts 01-7F and rejects the rest', () => {
+  it('#14 parseFunctionCode accepts 01-7F and rejects the rest', () => {
     assert.equal(modbus.parseFunctionCode('01'), 0x01);
     assert.equal(modbus.parseFunctionCode('0F'), 0x0f);
     assert.equal(modbus.parseFunctionCode('10'), 0x10);
@@ -125,7 +217,7 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
     }
   });
 
-  it('#6 parseData tolerates whitespace and pads an odd trailing nibble', () => {
+  it('#15 parseData tolerates whitespace and requires whole bytes', () => {
     const bytesOf = (text: string) => {
       const parsed = modbus.parseData(text);
       assert.ok(parsed.ok, `expected ${JSON.stringify(text)} to parse`);
@@ -135,82 +227,28 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
     assert.deepEqual(bytesOf('00 00 00 0A'), [0x00, 0x00, 0x00, 0x0a]);
     assert.deepEqual(bytesOf('0000'), [0x00, 0x00]);
     assert.deepEqual(bytesOf('00\n0a\tff'), [0x00, 0x0a, 0xff]);
-    // 末位半字节按高位补 0 发送
-    assert.deepEqual(bytesOf('0'), [0x00]);
-    assert.deepEqual(bytesOf('A'), [0x0a]);
-    assert.deepEqual(bytesOf('01 3'), [0x01, 0x03]);
     const limit = 'ab '.repeat(modbus.MAX_DATA_BYTES).trim();
     assert.equal(bytesOf(limit).length, modbus.MAX_DATA_BYTES);
   });
 
-  it('#7 parseData tells invalid characters apart from the byte limit', () => {
-    assert.deepEqual(modbus.parseData('0x'), { ok: false, reason: 'invalid-char' });
-    assert.deepEqual(modbus.parseData('gg'), { ok: false, reason: 'invalid-char' });
-    assert.deepEqual(modbus.parseData('01 0z'), { ok: false, reason: 'invalid-char' });
+  it('#16 parseData tells odd nibbles apart from the byte limit', () => {
+    assert.deepEqual(modbus.parseData('0'), { ok: false, reason: 'odd-length' });
+    assert.deepEqual(modbus.parseData('A'), { ok: false, reason: 'odd-length' });
+    assert.deepEqual(modbus.parseData('01 3'), { ok: false, reason: 'odd-length' });
     const limit = 'ab '.repeat(modbus.MAX_DATA_BYTES).trim();
     assert.deepEqual(modbus.parseData(limit + ' ab'), { ok: false, reason: 'too-long' });
   });
 
-  it('#8 groupHex splits every two characters and drops whitespace', () => {
+  it('#17 groupHex splits every two characters, uppercases and drops whitespace', () => {
     assert.equal(modbus.groupHex(''), '');
-    assert.equal(modbus.groupHex('0'), '0');
-    assert.equal(modbus.groupHex('0A'), '0A');
-    assert.equal(modbus.groupHex('0a3'), '0a 3');
+    assert.equal(modbus.groupHex('0a'), '0A');
+    assert.equal(modbus.groupHex('0a3'), '0A 3');
     assert.equal(modbus.groupHex('0103000000 0A'), '01 03 00 00 00 0A');
-    assert.equal(modbus.groupHex('  01\n03\t0a  '), '01 03 0a');
-    assert.equal(modbus.groupHex(modbus.groupHex('01030a')), '01 03 0a');
+    assert.equal(modbus.groupHex('  01\n03\t0a  '), '01 03 0A');
+    assert.equal(modbus.groupHex(modbus.groupHex('01030a')), '01 03 0A');
   });
 
-  it('#9 composeFrame appends the CRC low byte first', () => {
-    assert.deepEqual(modbus.composeFrame(0x01, 0x03, bytes('00 00 00 0a')), bytes('01 03 00 00 00 0a c5 cd'));
-    assert.deepEqual(modbus.composeFrame(0xf7, 0x17, []), bytes('f7 17 07 8e'));
-    assert.equal(modbus.MAX_DATA_BYTES, 252);
-    assert.equal(modbus.MAX_ROWS, 8);
-  });
-
-  it('#10 analyseEntry marks a complete valid frame at the entry head', () => {
-    assert.deepEqual(outcomes('tx', [withCrc(0x01, 0x03, [0x00, 0x00, 0x00, 0x0a])]), ['head plain 0']);
-    assert.deepEqual(outcomes('rx', [withCrc(0x01, 0x06, [0x00, 0x01, 0x00, 0x64])]), ['head plain 0']);
-  });
-
-  it('#11 analyseEntry reports exception responses and CRC failures', () => {
-    assert.deepEqual(outcomes('rx', [withCrc(0x01, 0x83, [0x02])]), ['head exception 0']);
-    assert.deepEqual(outcomes('rx', [flipLastByte(withCrc(0x02, 0x03, [0x02, 0x00, 0x05]))]), ['- crc-error 0']);
-  });
-
-  it('#12 analyseEntry leaves partial, unknown and non-frame entries plain', () => {
-    // 半帧：长度字段未到或帧未收全，字节留给下一条
-    assert.deepEqual(outcomes('rx', [[0x01, 0x03]]), ['- plain 2']);
-    assert.deepEqual(outcomes('rx', [[0x01, 0x06, 0x00, 0x01]]), ['- plain 4']);
-    // 功能码不在长度规则内：整个条目当一帧校验
-    assert.deepEqual(outcomes('rx', [withCrc(0x01, 0x41, [0x00, 0x01])]), ['head plain 0']);
-    // 普通文本既不成帧，也不留待续
-    assert.deepEqual(outcomes('rx', [Array.from(Buffer.from('hello\r\n'))]), ['- plain 0']);
-  });
-
-  it('#13 analyseEntry carries an unfinished RX frame into the next entry', () => {
-    const long = withCrc(0x01, 0x03, [0x14, ...Array.from({ length: 20 }, (_, index) => index * 5)]);
-    // 分两条到达的正确帧：两条都不高亮
-    assert.deepEqual(outcomes('rx', [long.slice(0, 6), long.slice(6)]), ['- plain 6', '- plain 0']);
-    const broken = flipLastByte(long);
-    assert.deepEqual(outcomes('rx', [broken.slice(0, 6), broken.slice(6)]), ['- plain 6', '- crc-error 0']);
-    // 分两条到达的异常响应：错误记在收全的那一条
-    assert.deepEqual(outcomes('rx', [[0x01, 0x83], withCrc(0x01, 0x83, [0x02]).slice(2)]), ['- plain 2', '- exception 0']);
-    // RX 上出现的请求帧按请求规则回退识别
-    assert.deepEqual(outcomes('rx', [withCrc(0x01, 0x03, [0x00, 0x00, 0x00, 0x0a])]), ['head plain 0']);
-    // 一条目两帧：帧头高亮，第二帧的错误不丢
-    const second = flipLastByte(withCrc(0x02, 0x03, [0x02, 0x00, 0x05]));
-    assert.deepEqual(outcomes('rx', [[...withCrc(0x10, 0x03, [0x04, 0x00, 0x00, 0x00, 0x64]), ...second]]), ['head crc-error 0']);
-  });
-
-  it('#14 analyseEntry fails a frame whose length exceeds the RTU limit', () => {
-    // 字节数 0xFC：5 + 252 = 257 字节超过 256 上限，直接判失败，不留待续
-    assert.deepEqual(outcomes('rx', [[0x01, 0x03, 0xfc, 0x00, 0x00, 0x00, 0x00]]), ['- crc-error 0']);
-    // 字节数 0xFB 恰为合法上限：未收全，留给下一条
-    assert.deepEqual(outcomes('rx', [[0x01, 0x03, 0xfb, 0x00, 0x00, 0x00, 0x00]]), ['- plain 7']);
-  });
-
-  it('#15 chipHue separates the two roles by 180 degrees', () => {
+  it('#18 chipHue separates the two roles by 180 degrees', () => {
     assert.ok(Math.abs(modbus.chipHue(1, 'addr') - 137.508) < 1e-9);
     assert.equal(modbus.chipHue(0, 'addr'), 0);
     for (const role of ['addr', 'fc'] as const) {
@@ -224,7 +262,7 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
     }
   });
 
-  it('#16 chip colours keep at least 4.5:1 contrast in dark and light themes', () => {
+  it('#19 chip colours keep at least 4.5:1 contrast in dark and light themes', () => {
     const css = fs.readFileSync(path.join(webviewDir, 'assist.css'), 'utf8');
     // 从样式表取底色的饱和度、明度与文字色，配色改动后在此重新校验
     const palette = (selector: string) => {
@@ -246,17 +284,5 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
       }
       assert.ok(worst >= 4.5, `${selector} contrast drops to ${worst.toFixed(2)}:1`);
     }
-  });
-
-  it('#17 analyseEntry falls back to the whole entry when spec lengths fail', () => {
-    // 17 字节、功能码 02：请求按规约固定 8 字节、响应需 5 + 0x46 = 75 字节，两条长度都不成立，
-    // 但整条 CRC 正确——厂商常用标准功能码承载非标长度，此时按一帧高亮且不判错
-    const frame = bytes('01 02 46 54 98 49 84 61 98 49 19 81 98 19 08 7c d8');
-    assert.equal(frame.length, 17);
-    assert.equal(modbus.crc16(frame), 0);
-    const result = modbus.analyseEntry(frame, 'rx', null);
-    assert.deepEqual({ head: result.head, status: result.status, pending: result.pending }, { head: true, status: 'plain', pending: null });
-    assert.deepEqual(outcomes('tx', [frame]), ['head plain 0']);
-    assert.deepEqual(outcomes('rx', [flipLastByte(frame)]), ['- crc-error 0']);
   });
 });

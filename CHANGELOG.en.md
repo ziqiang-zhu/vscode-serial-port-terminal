@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.8]
+
+### Changed
+- The Serial Port Assist Modbus mode switches from RTU to Modbus ASCII: frame boundaries are delimited explicitly by the start and terminator characters and can be recognised exactly; the reason is that serialport delivers data in blocks and cannot reliably identify RTU frames, at the cost of roughly doubling the bytes on the wire
+
 ## [1.7.7]
 
 ### Fixed

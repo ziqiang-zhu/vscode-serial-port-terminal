@@ -36,7 +36,7 @@
 - 💾 **Log saving** — "Save / Pause / Stop" buttons in the terminal title bar; files are created only when data arrives, names are precise to the second, ANSI escape sequences are stripped, optional per-line timestamps, and stopping notifies the save path; optional `Ctrl+S` shortcut (start/stop, disabled by default)
 - 📂 **Open log directory** — a one-click button in the device-list title bar opens the log folder in the system file manager
 - 🤖 **AgentBridge (AI interaction)** — one-click in the terminal title bar bridges the serial port to a local TCP port so AI agents can read/write the embedded Linux terminal (multi-client, ANSI-stripped line-buffered forwarding, persistent status-bar port, click to copy), see below
-- 🧰 **Serial Port Assist** — "Connect with Assist" on a device opens a standalone pure-byte-stream panel: both directions shown live (HEX / ASCII / two-column mixed view, millisecond timestamps, direction bars), with text / HEX sending (line ending and escapes), 8 send slots (one-shot / loop), file sending (whole file as raw bytes or line-by-line playback with pause / resume / stop / loop) and data recording to `.dat` (both RX and TX, millisecond timestamps); AgentBridge can be started from the panel toolbar in pass-through mode; checking "Modbus RTU" in the toolbar replaces the input bar with frame rows split into address / function code / data, the CRC is computed and sent with the frame, and the display area switches to single-column HEX with the address and function code of complete valid frames highlighted, while received exception responses and frames failing the checksum are marked with red and yellow across the whole row
+- 🧰 **Serial Port Assist** — "Connect with Assist" on a device opens a standalone pure-byte-stream panel: both directions shown live (HEX / ASCII / two-column mixed view, millisecond timestamps, direction bars), with text / HEX sending (line ending and escapes), 8 send slots (one-shot / loop), file sending (whole file as raw bytes or line-by-line playback with pause / resume / stop / loop) and data recording to `.dat` (both RX and TX, millisecond timestamps); AgentBridge can be started from the panel toolbar in pass-through mode; checking "Modbus ASCII" in the toolbar replaces the input bar with frame rows split into address / function code / data, the LRC is computed and sent with the frame, and the display area shows one row per ASCII frame with the address and function code marked (for reference only), while exception responses and frames failing the checksum are marked with red and yellow across the whole row
 - 🧪 **Virtual devices (optional)** — once "Virtual Device Console" is enabled in settings (off by default; takes effect after restarting the extension host or VS Code), 4 VCOM- virtual devices (Echo / Linux / U-Boot / Replay) appear in the device tree; the sidebar console can plug/unplug devices, inject data, adjust delay and backpressure, and replay log files
 - 🌐 **Localization** — English / Simplified Chinese
 
@@ -119,6 +119,25 @@ In manual configuration the baud rate and frame format candidates come from the 
 **RTS/CTS hardware flow control**: when enabled, the local RTS line is driven automatically by the driver according to the receive buffer, and nothing is sent while the remote CTS is inactive, so a fast peer cannot overwhelm the receiver. It requires flow control wires on both ends (local RTS to remote CTS, local CTS to remote RTS) and flow control enabled on the device as well. With the wires missing, CTS stays inactive and the local end cannot send any data.
 
 **DTR**: DTR is asserted when the port opens and released when it closes. Boards with an auto-reset circuit (such as Arduino) therefore reset once on connect, which is expected.
+
+### Modbus ASCII mode
+
+Available once "Modbus ASCII" is ticked in the Serial Port Assist toolbar: the input bar becomes frame rows split into address / function code / data (the data field holds the hex characters of the frame's data section, auto-grouped two characters at a time), the LRC is computed and sent with the frame, and the display area shows the raw characters of each ASCII frame. Sent frames are always uppercase; received frames may be lowercase and are shown verbatim.
+
+**Frame format**: starts with `:`, ends with `CR` or `LF`, each byte written as two hex characters, the last byte is the LRC; sent frames always end with `CR LF`. The frame boundary comes from the start and terminator characters rather than inter-frame silence, so it can be determined exactly.
+
+**Chip marks**: the address and function code inside a frame each get a colour chip. The chip colour is derived from the byte value and only helps to spot frames in a busy stream; **it is not a conformance check**. Sent frames are always uppercase; received frames may be lowercase and are shown verbatim. Bytes outside a frame (no `:` or no terminator) are shown as plain text, with no chips and no colour.
+
+**Known limitations**:
+
+| Limitation | Detail |
+|---|---|
+| ASCII only | The device must speak Modbus ASCII; binary RTU frames show up as garbage and are not marked |
+| About half the throughput of RTU | Every byte becomes two characters, so the payload per baud rate is halved |
+| The LRC is an 8 bit checksum | Non-standard data has roughly a 1/256 chance of passing and being marked as a frame |
+| An unfinished frame shows first | A fragment without a terminator is shown as one row and replaced by the completed frame row; beyond 511 characters without a terminator it is treated as bytes outside a frame |
+| Frame composing does not check semantics | The data field only validates hex digits and length, not the relationship between a function code and its data length, so out-of-spec frames can be sent |
+| File sending and send slots are not encoded | Those two paths still send raw bytes and do not turn them into ASCII frames |
 
 ## ⌨️ Commands
 
