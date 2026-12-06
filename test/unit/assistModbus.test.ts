@@ -15,7 +15,8 @@ interface AssistModbus {
   crc16(bytes: number[]): number;
   parseAddress(text: string): number | null;
   parseFunctionCode(text: string): number | null;
-  parseData(text: string): number[] | null;
+  parseData(text: string): { ok: true; bytes: number[] } | { ok: false; reason: 'invalid-char' | 'too-long' };
+  groupHex(text: string): string;
   composeFrame(address: number, functionCode: number, data: number[]): number[];
   analyseEntry(bytes: number[], dir: 'tx' | 'rx', pending: { bytes: number[] } | null): {
     head: boolean;
@@ -124,36 +125,60 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
     }
   });
 
-  it('#6 parseData tolerates whitespace and rejects malformed or oversized input', () => {
-    assert.deepEqual(modbus.parseData(''), []);
-    assert.deepEqual(modbus.parseData('00 00 00 0A'), [0x00, 0x00, 0x00, 0x0a]);
-    assert.deepEqual(modbus.parseData('0000'), [0x00, 0x00]);
-    assert.deepEqual(modbus.parseData('00\n0a\tff'), [0x00, 0x0a, 0xff]);
+  it('#6 parseData tolerates whitespace and pads an odd trailing nibble', () => {
+    const bytesOf = (text: string) => {
+      const parsed = modbus.parseData(text);
+      assert.ok(parsed.ok, `expected ${JSON.stringify(text)} to parse`);
+      return parsed.bytes;
+    };
+    assert.deepEqual(bytesOf(''), []);
+    assert.deepEqual(bytesOf('00 00 00 0A'), [0x00, 0x00, 0x00, 0x0a]);
+    assert.deepEqual(bytesOf('0000'), [0x00, 0x00]);
+    assert.deepEqual(bytesOf('00\n0a\tff'), [0x00, 0x0a, 0xff]);
+    // 末位半字节按高位补 0 发送
+    assert.deepEqual(bytesOf('0'), [0x00]);
+    assert.deepEqual(bytesOf('A'), [0x0a]);
+    assert.deepEqual(bytesOf('01 3'), [0x01, 0x03]);
     const limit = 'ab '.repeat(modbus.MAX_DATA_BYTES).trim();
-    assert.equal(modbus.parseData(limit)?.length, modbus.MAX_DATA_BYTES);
-    for (const text of ['0', '0x', 'gg', limit + ' ab']) {
-      assert.equal(modbus.parseData(text), null, text.slice(0, 8));
-    }
+    assert.equal(bytesOf(limit).length, modbus.MAX_DATA_BYTES);
   });
 
-  it('#7 composeFrame appends the CRC low byte first', () => {
+  it('#7 parseData tells invalid characters apart from the byte limit', () => {
+    assert.deepEqual(modbus.parseData('0x'), { ok: false, reason: 'invalid-char' });
+    assert.deepEqual(modbus.parseData('gg'), { ok: false, reason: 'invalid-char' });
+    assert.deepEqual(modbus.parseData('01 0z'), { ok: false, reason: 'invalid-char' });
+    const limit = 'ab '.repeat(modbus.MAX_DATA_BYTES).trim();
+    assert.deepEqual(modbus.parseData(limit + ' ab'), { ok: false, reason: 'too-long' });
+  });
+
+  it('#8 groupHex splits every two characters and drops whitespace', () => {
+    assert.equal(modbus.groupHex(''), '');
+    assert.equal(modbus.groupHex('0'), '0');
+    assert.equal(modbus.groupHex('0A'), '0A');
+    assert.equal(modbus.groupHex('0a3'), '0a 3');
+    assert.equal(modbus.groupHex('0103000000 0A'), '01 03 00 00 00 0A');
+    assert.equal(modbus.groupHex('  01\n03\t0a  '), '01 03 0a');
+    assert.equal(modbus.groupHex(modbus.groupHex('01030a')), '01 03 0a');
+  });
+
+  it('#9 composeFrame appends the CRC low byte first', () => {
     assert.deepEqual(modbus.composeFrame(0x01, 0x03, bytes('00 00 00 0a')), bytes('01 03 00 00 00 0a c5 cd'));
     assert.deepEqual(modbus.composeFrame(0xf7, 0x17, []), bytes('f7 17 07 8e'));
     assert.equal(modbus.MAX_DATA_BYTES, 252);
     assert.equal(modbus.MAX_ROWS, 8);
   });
 
-  it('#8 analyseEntry marks a complete valid frame at the entry head', () => {
+  it('#10 analyseEntry marks a complete valid frame at the entry head', () => {
     assert.deepEqual(outcomes('tx', [withCrc(0x01, 0x03, [0x00, 0x00, 0x00, 0x0a])]), ['head plain 0']);
     assert.deepEqual(outcomes('rx', [withCrc(0x01, 0x06, [0x00, 0x01, 0x00, 0x64])]), ['head plain 0']);
   });
 
-  it('#9 analyseEntry reports exception responses and CRC failures', () => {
+  it('#11 analyseEntry reports exception responses and CRC failures', () => {
     assert.deepEqual(outcomes('rx', [withCrc(0x01, 0x83, [0x02])]), ['head exception 0']);
     assert.deepEqual(outcomes('rx', [flipLastByte(withCrc(0x02, 0x03, [0x02, 0x00, 0x05]))]), ['- crc-error 0']);
   });
 
-  it('#10 analyseEntry leaves partial, unknown and non-frame entries plain', () => {
+  it('#12 analyseEntry leaves partial, unknown and non-frame entries plain', () => {
     // 半帧：长度字段未到或帧未收全，字节留给下一条
     assert.deepEqual(outcomes('rx', [[0x01, 0x03]]), ['- plain 2']);
     assert.deepEqual(outcomes('rx', [[0x01, 0x06, 0x00, 0x01]]), ['- plain 4']);
@@ -163,7 +188,7 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
     assert.deepEqual(outcomes('rx', [Array.from(Buffer.from('hello\r\n'))]), ['- plain 0']);
   });
 
-  it('#11 analyseEntry carries an unfinished RX frame into the next entry', () => {
+  it('#13 analyseEntry carries an unfinished RX frame into the next entry', () => {
     const long = withCrc(0x01, 0x03, [0x14, ...Array.from({ length: 20 }, (_, index) => index * 5)]);
     // 分两条到达的正确帧：两条都不高亮
     assert.deepEqual(outcomes('rx', [long.slice(0, 6), long.slice(6)]), ['- plain 6', '- plain 0']);
@@ -178,14 +203,14 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
     assert.deepEqual(outcomes('rx', [[...withCrc(0x10, 0x03, [0x04, 0x00, 0x00, 0x00, 0x64]), ...second]]), ['head crc-error 0']);
   });
 
-  it('#12 analyseEntry fails a frame whose length exceeds the RTU limit', () => {
+  it('#14 analyseEntry fails a frame whose length exceeds the RTU limit', () => {
     // 字节数 0xFC：5 + 252 = 257 字节超过 256 上限，直接判失败，不留待续
     assert.deepEqual(outcomes('rx', [[0x01, 0x03, 0xfc, 0x00, 0x00, 0x00, 0x00]]), ['- crc-error 0']);
     // 字节数 0xFB 恰为合法上限：未收全，留给下一条
     assert.deepEqual(outcomes('rx', [[0x01, 0x03, 0xfb, 0x00, 0x00, 0x00, 0x00]]), ['- plain 7']);
   });
 
-  it('#13 chipHue separates the two roles by 180 degrees', () => {
+  it('#15 chipHue separates the two roles by 180 degrees', () => {
     assert.ok(Math.abs(modbus.chipHue(1, 'addr') - 137.508) < 1e-9);
     assert.equal(modbus.chipHue(0, 'addr'), 0);
     for (const role of ['addr', 'fc'] as const) {
@@ -199,7 +224,7 @@ describe('assistModbus（Modbus 组帧纯函数）', () => {
     }
   });
 
-  it('#14 chip colours keep at least 4.5:1 contrast in dark and light themes', () => {
+  it('#16 chip colours keep at least 4.5:1 contrast in dark and light themes', () => {
     const css = fs.readFileSync(path.join(webviewDir, 'assist.css'), 'utf8');
     // 从样式表取底色的饱和度、明度与文字色，配色改动后在此重新校验
     const palette = (selector: string) => {

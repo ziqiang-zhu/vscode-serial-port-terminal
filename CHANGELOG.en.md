@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.6]
+
+### Changed
+- The data field of Modbus RTU frame composing in Serial Port Assist now groups digits by byte and accepts hex characters only; a trailing nibble is sent with a leading zero
+
 ## [1.7.5]
 
 ### Added

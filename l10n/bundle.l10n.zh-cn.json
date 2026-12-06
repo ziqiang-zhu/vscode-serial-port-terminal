@@ -151,5 +151,6 @@
   "Remove row": "删除此栏",
   "Address is required and must be 00–F7.": "地址不能为空，且须在 00–F7 之间。",
   "Function code is required and must be 01–7F.": "功能码不能为空，且须在 01–7F 之间。",
-  "Data must be hex bytes, up to 252.": "数据须为 HEX 字节，且不超过 252 字节。"
+  "Data must be hex characters.": "数据须为十六进制字符。",
+  "Data must not exceed 252 bytes.": "数据不能超过 252 字节。"
 }

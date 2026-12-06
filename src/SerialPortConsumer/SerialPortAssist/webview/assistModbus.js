@@ -39,16 +39,30 @@
     return value !== null && value >= 0x01 && value <= 0x7f ? value : null;
   };
 
+  // 数据栏：空白只作分隔，末位半字节按高位补 0；返回原因供提示区分非法字符与超过上限
   const parseData = (text) => {
     const clean = text.replace(/\s+/g, '');
-    if (clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) {
-      return null;
+    if (!/^[0-9a-fA-F]*$/.test(clean)) {
+      return { ok: false, reason: 'invalid-char' };
     }
     const bytes = [];
     for (let i = 0; i < clean.length; i += 2) {
       bytes.push(parseInt(clean.slice(i, i + 2), 16));
     }
-    return bytes.length <= MAX_DATA_BYTES ? bytes : null;
+    if (bytes.length > MAX_DATA_BYTES) {
+      return { ok: false, reason: 'too-long' };
+    }
+    return { ok: true, bytes };
+  };
+
+  // 两位一组、单空格分隔，末位半字节单独成组；只用于输入框显示，发送按解析后的字节重建
+  const groupHex = (text) => {
+    const clean = text.replace(/\s+/g, '');
+    const groups = [];
+    for (let i = 0; i < clean.length; i += 2) {
+      groups.push(clean.slice(i, i + 2));
+    }
+    return groups.join(' ');
   };
 
   // 整帧 = 地址 + 功能码 + 数据 + CRC，CRC 低字节在前
@@ -136,6 +150,7 @@
     parseAddress,
     parseFunctionCode,
     parseData,
+    groupHex,
     composeFrame,
     analyseEntry,
     chipHue,

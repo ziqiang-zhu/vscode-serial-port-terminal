@@ -307,29 +307,45 @@
   const refreshMbRow = (row) => {
     const address = Modbus.parseAddress(row.addr.value);
     const functionCode = Modbus.parseFunctionCode(row.fc.value);
-    const data = Modbus.parseData(row.data.value);
+    const parsed = Modbus.parseData(row.data.value);
+    const data = parsed.ok ? parsed.bytes : null;
     row.crc.value = address !== null && functionCode !== null && data !== null
       ? toHex(Modbus.composeFrame(address, functionCode, data).slice(-2))
       : '';
-    return { address, functionCode, data };
+    return { address, functionCode, data, dataReason: parsed.ok ? null : parsed.reason };
   };
   const sendMbRow = (row) => {
     if (closed) { return; }
-    const { address, functionCode, data } = refreshMbRow(row);
+    const { address, functionCode, data, dataReason } = refreshMbRow(row);
     const badAddress = address === null;
     const badFunctionCode = functionCode === null;
-    const badData = data === null;
     row.addr.classList.toggle('invalid', badAddress);
     row.fc.classList.toggle('invalid', badFunctionCode);
-    row.data.classList.toggle('invalid', badData);
-    // 提示取地址、功能码、数据顺序上第一个非法栏的文案
-    const error = badAddress ? L.mbErrAddress : badFunctionCode ? L.mbErrFunctionCode : badData ? L.mbErrData : '';
+    row.data.classList.toggle('invalid', dataReason !== null);
+    // 提示取地址、功能码、数据顺序上第一个非法栏的文案；数据栏再区分非法字符与超过上限
+    const error = badAddress ? L.mbErrAddress
+      : badFunctionCode ? L.mbErrFunctionCode
+      : dataReason === 'too-long' ? L.mbErrDataLong
+      : dataReason === 'invalid-char' ? L.mbErrData
+      : '';
     if (error !== '') {
       mbErrorEl.textContent = error;
       return;
     }
     mbErrorEl.textContent = '';
     vscode.postMessage({ type: 'sendHex', text: toHex(Modbus.composeFrame(address, functionCode, data)) });
+  };
+  // 数据栏按两位一组显示：改写后把光标放回第 n 个非空白字符之后，空格不参与计数
+  const applyMbDataValue = (input, nextValue, caretChars) => {
+    input.value = Modbus.groupHex(nextValue);
+    let caret = 0;
+    let counted = 0;
+    while (caret < input.value.length && counted < caretChars) {
+      if (input.value[caret] !== ' ') { counted += 1; }
+      caret += 1;
+    }
+    if (input.value[caret] === ' ') { caret += 1; }
+    input.setSelectionRange(caret, caret);
   };
   // after 给定时插到该栏下方，否则追加到末尾
   const addMbRow = (after) => {
@@ -386,16 +402,52 @@
       syncMbButtons();
     });
     row.sendBtn.addEventListener('click', () => { sendMbRow(row); });
-    for (const input of [row.addr, row.fc, row.data]) {
+    // 地址与功能码同样只接受十六进制字符：键盘拦非十六进制单字符，粘贴带入的非法字符一并剥掉
+    for (const input of [row.addr, row.fc]) {
       input.addEventListener('input', () => {
+        const clean = input.value.replace(/[^0-9a-fA-F]/g, '');
+        if (clean !== input.value) { input.value = clean; }
         input.classList.remove('invalid');
         mbErrorEl.textContent = '';
         refreshMbRow(row);
       });
       input.addEventListener('keydown', (ev) => {
+        if (ev.key.length === 1 && !/[0-9a-fA-F]/.test(ev.key) && !ev.ctrlKey && !ev.metaKey) {
+          ev.preventDefault();
+          return;
+        }
         if (ev.key === 'Enter') { sendMbRow(row); }
       });
     }
+    // 数据栏的分隔空格由界面插入：键盘只接受十六进制字符，空格与其余字符不产生输入；
+    // 粘贴带入的空白与非法字符在 input 里一并清掉
+    row.data.addEventListener('input', () => {
+      const caretAt = row.data.selectionStart === null ? row.data.value.length : row.data.selectionStart;
+      const typed = row.data.value.slice(0, caretAt).replace(/[^0-9a-fA-F]/g, '').length;
+      applyMbDataValue(row.data, row.data.value.replace(/[^0-9a-fA-F]/g, ''), typed);
+      row.data.classList.remove('invalid');
+      mbErrorEl.textContent = '';
+      refreshMbRow(row);
+    });
+    row.data.addEventListener('keydown', (ev) => {
+      if (ev.key.length === 1 && !/[0-9a-fA-F]/.test(ev.key) && !ev.ctrlKey && !ev.metaKey) {
+        ev.preventDefault();
+        return;
+      }
+      const start = row.data.selectionStart;
+      const end = row.data.selectionEnd;
+      // 光标停在分隔空格之后时，退格连空格前面的字符一起删，避免按一下没有反应
+      if (ev.key === 'Backspace' && start !== null && start === end && start > 0 && row.data.value[start - 1] === ' ') {
+        ev.preventDefault();
+        const caretChars = row.data.value.slice(0, start - 2).replace(/\s+/g, '').length;
+        applyMbDataValue(row.data, row.data.value.slice(0, start - 2) + row.data.value.slice(start), caretChars);
+        row.data.classList.remove('invalid');
+        mbErrorEl.textContent = '';
+        refreshMbRow(row);
+        return;
+      }
+      if (ev.key === 'Enter') { sendMbRow(row); }
+    });
     syncMbButtons();
     refreshMbRow(row);
     return row;

@@ -928,7 +928,8 @@ export class SerialPortAssist extends SerialPortConsumer {
       mbRemoveRow: vscode.l10n.t('Remove row'),
       mbErrAddress: vscode.l10n.t('Address is required and must be 00–F7.'),
       mbErrFunctionCode: vscode.l10n.t('Function code is required and must be 01–7F.'),
-      mbErrData: vscode.l10n.t('Data must be hex bytes, up to 252.'),
+      mbErrData: vscode.l10n.t('Data must be hex characters.'),
+      mbErrDataLong: vscode.l10n.t('Data must not exceed 252 bytes.'),
     };
     const read = (name: string) => fs.readFileSync(path.join(__dirname, 'webview', name), 'utf8');
     const payload = JSON.stringify({ L, renderLimit: ASSIST_BUFFER_LIMIT });

@@ -151,5 +151,6 @@
   "Remove row": "Remove row",
   "Address is required and must be 00–F7.": "Address is required and must be 00–F7.",
   "Function code is required and must be 01–7F.": "Function code is required and must be 01–7F.",
-  "Data must be hex bytes, up to 252.": "Data must be hex bytes, up to 252."
+  "Data must be hex characters.": "Data must be hex characters.",
+  "Data must not exceed 252 bytes.": "Data must not exceed 252 bytes."
 }
