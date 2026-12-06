@@ -82,3 +82,6 @@ input[type="checkbox"] { accent-color: var(--vscode-button-background); margin: 
 .mbPlus.off { visibility: hidden; }
 #mbError { color: var(--vscode-errorForeground); padding: 0 8px 4px; }
 #mbError:empty { display: none; }
+.chip { padding: 0 3px; border-radius: 3px; background: hsl(var(--chip-h), 55%, 30%); color: #ffffff; }
+body.vscode-light .chip { background: hsl(var(--chip-h), 55%, 84%); color: #000000; }
+body.vscode-high-contrast .chip { background: none; color: var(--vscode-foreground); outline: 1px solid hsl(var(--chip-h), 90%, 55%); }

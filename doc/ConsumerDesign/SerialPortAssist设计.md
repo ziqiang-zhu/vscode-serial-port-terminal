@@ -1,6 +1,6 @@
 # SerialPortAssist（串口助手）设计
 
-> 状态：已实现（产品 1.6.0–1.6.17；Modbus 模式组帧输入见 1.7.3，回显识别与着色为设计定稿）｜ 目录：`src/SerialPortConsumer/SerialPortAssist/` ｜ 规范：[SerialPortConsumer设计.md](SerialPortConsumer设计.md) ｜ 上位文档：[../总体架构.md](../总体架构.md) ｜ 关联：[SerialPortAgentBridge设计.md](SerialPortAgentBridge设计.md)、[SerialPortLogRecorder设计.md](SerialPortLogRecorder设计.md)、[SerialPortMacroSender设计.md](SerialPortMacroSender设计.md)
+> 状态：已实现（产品 1.6.0–1.6.17；Modbus 模式的组帧输入与回显高亮见 1.7.3、1.7.4，错误帧着色为设计定稿）｜ 目录：`src/SerialPortConsumer/SerialPortAssist/` ｜ 规范：[SerialPortConsumer设计.md](SerialPortConsumer设计.md) ｜ 上位文档：[../总体架构.md](../总体架构.md) ｜ 关联：[SerialPortAgentBridge设计.md](SerialPortAgentBridge设计.md)、[SerialPortLogRecorder设计.md](SerialPortLogRecorder设计.md)、[SerialPortMacroSender设计.md](SerialPortMacroSender设计.md)
 
 ## 1. 定位（需求来源：2026-11-07 用户需求；2026-11-23 设计定稿）
 

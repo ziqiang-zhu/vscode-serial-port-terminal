@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.4]
+
+### Added
+- The Modbus RTU mode of Serial Port Assist gains display highlighting: once ticked, the display area switches to single-column HEX and the address and function code of complete valid frames are highlighted with value-based colours, outlined in high-contrast themes
+
 ## [1.7.3]
 
 ### Added

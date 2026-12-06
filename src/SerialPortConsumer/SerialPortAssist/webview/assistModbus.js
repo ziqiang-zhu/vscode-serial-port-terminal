@@ -11,6 +11,9 @@
   const MAX_ROWS = 8;
   // ADU 上限 256 字节，扣除地址、功能码与两字节 CRC 后数据至多 252 字节
   const MAX_DATA_BYTES = 252;
+  const FRAME_MAX = 256;
+  const REQUEST = 'request';
+  const RESPONSE = 'response';
 
   const crc16 = (bytes) => {
     let crc = 0xffff;
@@ -55,5 +58,86 @@
     return body.concat([crc & 0xff, crc >> 8]);
   };
 
-  return { MAX_ROWS, MAX_DATA_BYTES, crc16, parseAddress, parseFunctionCode, parseData, composeFrame };
+  const isException = (functionCode) => (functionCode & 0x80) !== 0;
+
+  const crcValid = (bytes, start, length) =>
+    length >= 5 && start + length <= bytes.length && crc16(bytes.slice(start, start + length)) === 0;
+
+  // 帧应有长度：-1 = 定长所需字节未到；0 = 功能码不在长度规则内
+  const frameLength = (bytes, start, rules) => {
+    const functionCode = bytes[start + 1];
+    if (rules === RESPONSE && isException(functionCode)) { return 5; }
+    if (functionCode >= 1 && functionCode <= 4) {
+      return rules === RESPONSE ? (bytes.length > start + 2 ? 5 + bytes[start + 2] : -1) : 8;
+    }
+    if (functionCode === 5 || functionCode === 6) { return 8; }
+    if (functionCode === 15 || functionCode === 16) {
+      return rules === RESPONSE ? 8 : (bytes.length > start + 6 ? 9 + bytes[start + 6] : -1);
+    }
+    return 0;
+  };
+
+  // 识别一条条目。帧可能分多条到达，pending 为上一条 RX 未收全的字节，识别从它接着推进；
+  // 只有从条目第一个字节开始、且在本条目内收全的有效帧才让帧头高亮，所以分块到达的帧
+  // 两条都不高亮。status：plain 未识别或正常、exception 异常响应、crc-error 校验失败。
+  const analyseEntry = (bytes, dir, pending) => {
+    const rules = dir === 'tx' ? REQUEST : RESPONSE;
+    const other = rules === REQUEST ? RESPONSE : REQUEST;
+    const stream = pending ? pending.bytes.concat(bytes) : bytes;
+    const base = pending ? pending.bytes.length : 0;
+    let start = 0;
+    let head = false;
+    let status = 'plain';
+    const mark = (value) => { if (status === 'plain') { status = value; } };
+    while (start + 2 <= stream.length) {
+      const functionCode = stream[start + 1];
+      // 主规则按方向选，另一方向的规则作回退，应对总线上出现另一方向的帧
+      const lengths = [frameLength(stream, start, rules), frameLength(stream, start, other)];
+      let matched = 0;
+      let complete = 0;
+      let oversize = false;
+      for (const length of lengths) {
+        if (length > FRAME_MAX) { oversize = true; continue; }
+        if (length <= 0 || start + length > stream.length) { continue; }
+        if (crcValid(stream, start, length)) { matched = length; break; }
+        complete = complete || length;
+      }
+      if (matched > 0) {
+        if (start === base) { head = true; }
+        if (isException(functionCode)) { mark('exception'); }
+        start += matched;
+        continue;
+      }
+      if (complete > 0 || oversize) {
+        mark(isException(functionCode) ? 'exception' : 'crc-error');
+        start = oversize ? stream.length : start + complete;
+        continue;
+      }
+      if (lengths[0] <= 0 && lengths[1] <= 0) {
+        if (start === base && crcValid(stream, start, stream.length - start)) {
+          head = true;
+          if (isException(functionCode)) { mark('exception'); }
+        }
+        start = stream.length;
+      }
+      break;
+    }
+    const rest = stream.slice(start);
+    return { head, status, pending: dir === 'rx' && rest.length > 0 ? { bytes: rest } : null };
+  };
+
+  // 色相按字节值以黄金角步进分布，功能码偏移 180° 与地址区分；调用方对异常响应取低 7 位
+  const chipHue = (value, role) => (value * 137.508 + (role === 'fc' ? 180 : 0)) % 360;
+
+  return {
+    MAX_ROWS,
+    MAX_DATA_BYTES,
+    crc16,
+    parseAddress,
+    parseFunctionCode,
+    parseData,
+    composeFrame,
+    analyseEntry,
+    chipHue,
+  };
 });

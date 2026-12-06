@@ -20,6 +20,7 @@
   let entries = [];      // { seq, ts, dir, bytes:number[] }——与 DOM 同步裁剪
   let hidden = 0;        // 本地裁剪掉的最旧条数（展示为「已隐藏 N 条」）
   let mode = 'mixed';
+  let modbus = false;   // Modbus 模式（页内会话态）：回显区固定单栏 HEX 并高亮有效帧的帧头
   let paused = false;
   let closed = false;
   let recording = false;
@@ -49,12 +50,40 @@
     return text.endsWith('\n') ? text.slice(0, -1) : text;
   };
 
+  // HEX 栏内容：Modbus 模式固定显示十六进制，有效帧的地址与功能码做成色块——色相按
+  // 字节值写入自定义属性，底色与文字色由样式表按主题选择；其余情况沿用显示模式。
+  const fillHexCell = (cell, entry, dual) => {
+    if (!modbus) {
+      cell.textContent = dual || mode === 'hex' ? toHex(entry.bytes) : shownText(entry.bytes);
+      return;
+    }
+    if (!entry.mb.head) {
+      cell.textContent = toHex(entry.bytes);
+      return;
+    }
+    const hex = (byte) => byte.toString(16).padStart(2, '0');
+    const parts = [];
+    entry.bytes.forEach((byte, index) => {
+      if (index > 0) { parts.push(' '); }
+      if (index < 2) {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.style.setProperty('--chip-h', String(Modbus.chipHue(index === 1 ? byte & 0x7f : byte, index === 1 ? 'fc' : 'addr')));
+        chip.textContent = hex(byte);
+        parts.push(chip);
+      } else {
+        parts.push(hex(byte));
+      }
+    });
+    cell.append(...parts);
+  };
+
   // 行渲染：HEX / 文本模式单栏（ts + dir + 内容）；混合模式双栏 grid（左 = HEX、
   // 右 = 文本，中缝竖线分隔）——内容两栏等宽，跨条目对齐；回显区过窄时由样式
   // 切换为上下堆叠。每条数据左缘的方向色条贯穿其全部显示行。
   const makeRow = (entry) => {
     const row = document.createElement('div');
-    const dual = mode === 'mixed';
+    const dual = mode === 'mixed' && !modbus;
     row.className = 'row ' + entry.dir + (dual ? ' dual' : '');
     const ts = document.createElement('span');
     ts.className = 'ts';
@@ -65,7 +94,7 @@
     row.append(ts, dir);
     const hexCell = document.createElement('span');
     hexCell.className = 'cellHex';
-    hexCell.textContent = dual || mode === 'hex' ? toHex(entry.bytes) : shownText(entry.bytes);
+    fillHexCell(hexCell, entry, dual);
     row.append(hexCell);
     if (dual) {
       const textCell = document.createElement('span');
@@ -92,6 +121,7 @@
     if (entries.length === 0) { dataEl.textContent = ''; }
     for (const entry of list) {
       entries.push(entry);
+      if (modbus) { classifyMb(entry); }
       dataEl.append(makeRow(entry));
     }
     if (entries.length > RENDER_LIMIT) {
@@ -234,12 +264,24 @@
   sendInput.placeholder = L.textPlaceholder;
 
   // Modbus 模式（页内会话态，默认关）：输入栏换成组帧输入栏，组帧结果经 HEX 发送通路
-  // 发出，不进发送历史；组帧栏内容驻留页面，退出模式后再进入不丢失。纯逻辑在
-  // assistModbus.js，这里只管 DOM 与消息。
+  // 发出，不进发送历史；组帧栏内容驻留页面，退出模式后再进入不丢失。回显区固定单栏
+  // HEX，识别结果挂在条目上、重绘不重复识别。纯逻辑在 assistModbus.js，这里只管
+  // DOM 与消息。
   const leftColEl = document.getElementById('leftCol');
+  const displayModeEl = document.getElementById('displayMode');
   const mbRowsEl = document.getElementById('mbRows');
   const mbErrorEl = document.getElementById('mbError');
   const mbRows = [];
+  let mbPending = null;   // 上一条 RX 未收全的帧：只用于识别，不拼接显示
+  const classifyMb = (entry) => {
+    const result = Modbus.analyseEntry(entry.bytes, entry.dir, entry.dir === 'rx' ? mbPending : null);
+    if (entry.dir === 'rx') { mbPending = result.pending; }
+    entry.mb = { head: result.head, status: result.status };
+  };
+  const classifyMbRows = () => {
+    mbPending = null;
+    for (const entry of entries) { classifyMb(entry); }
+  };
   const setMbRowsEnabled = (enabled) => {
     for (const row of mbRows) {
       row.addr.disabled = !enabled;
@@ -355,10 +397,16 @@
     return row;
   };
   document.getElementById('mbToggle').addEventListener('change', (ev) => {
-    leftColEl.classList.toggle('modbus', ev.target.checked);
-    if (ev.target.checked && mbRows.length === 0) { addMbRow(); }
+    modbus = ev.target.checked;
+    leftColEl.classList.toggle('modbus', modbus);
+    displayModeEl.disabled = modbus;
+    if (modbus && mbRows.length === 0) { addMbRow(); }
+    if (entries.length === 0) { return; }
+    if (modbus) { classifyMbRows(); }
+    refreshRows();
+    if (!paused) { dataEl.scrollTop = dataEl.scrollHeight; }
   });
-  document.getElementById('displayMode').addEventListener('change', (ev) => {
+  displayModeEl.addEventListener('change', (ev) => {
     mode = ev.target.value;
     refreshRows();
     if (!paused) { dataEl.scrollTop = dataEl.scrollHeight; }
@@ -375,6 +423,7 @@
   document.getElementById('btnClear').addEventListener('click', () => {
     entries = [];
     hidden = 0;
+    mbPending = null;
     dataEl.textContent = '';
     updateNotice();
   });
