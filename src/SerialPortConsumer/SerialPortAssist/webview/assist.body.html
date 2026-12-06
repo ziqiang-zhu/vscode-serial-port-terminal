@@ -12,6 +12,7 @@
   <button id="btnRecord" data-l="startRecording"></button>
   <button id="btnBridge" data-l="startBridge"></button>
   <label class="slotHex muted"><input type="checkbox" id="tsToggle" checked><span data-l="timestamp"></span></label>
+  <label class="slotHex muted"><input type="checkbox" id="mbToggle"><span data-l="modbusMode"></span></label>
   <span id="truncatedNotice" class="muted"></span>
 </div>
 <div id="layout">
@@ -39,6 +40,10 @@
       </select>
       <button id="btnSend" data-l="send"></button>
       <span id="sendError"></span>
+    </div>
+    <div id="mbbar" class="block">
+      <div id="mbRows"></div>
+      <span id="mbError"></span>
     </div>
   </div>
   <div id="ctrlPanel" class="block">

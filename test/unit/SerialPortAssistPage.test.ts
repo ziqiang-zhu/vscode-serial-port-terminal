@@ -4,20 +4,21 @@ import * as vm from 'vm';
 import * as fs from 'fs';
 import * as path from 'path';
 
-// 页脚本语法守卫：串口助手面板的页脚本是独立静态文件 webview/assist.js，随包
-// 直接下发、不经任何模板拼接——拆分残留或语法错误都会让面板全部控件失效。
-// Consumer 侧用例不执行页脚本，测试全绿也发现不了。本守卫直接读该文件做语法
-// 解析，语法错误在此即时失败；#3 另行核对 body 片段文案与宿主 L 表的一致性。
+// 页脚本语法守卫：串口助手面板的页脚本 webview/assist.js 与其纯逻辑脚本
+// webview/assistModbus.js 是独立静态文件，随包直接下发、不经任何模板拼接——拆分
+// 残留或语法错误都会让面板全部控件失效。Consumer 侧用例不执行页脚本，测试全绿
+// 也发现不了。本守卫直接读这两个文件做语法解析，语法错误在此即时失败；#3 另行
+// 核对 body 片段文案与宿主 L 表的一致性。
 
 const repoRoot = path.join(__dirname, '..', '..', '..');
 
-const readPageScript = (): string => {
-  const script = fs.readFileSync(
-    path.join(repoRoot, 'src', 'SerialPortConsumer', 'SerialPortAssist', 'webview', 'assist.js'),
+const readWebviewFile = (name: string): string => {
+  const source = fs.readFileSync(
+    path.join(repoRoot, 'src', 'SerialPortConsumer', 'SerialPortAssist', 'webview', name),
     'utf8'
   );
-  assert.ok(script.length > 0, 'page script file is empty');
-  return script;
+  assert.ok(source.length > 0, `${name} is empty`);
+  return source;
 };
 
 // 宿主分支集合的期望快照：新增页面消息时必须同步更新此列表与宿主分支、
@@ -45,11 +46,13 @@ const EXPECTED_PAGE_MESSAGES = [
 
 describe('串口助手页脚本（语法守卫）', () => {
   it('#1 the delivered page script parses without syntax errors', () => {
-    const script = readPageScript();
-    assert.ok(script.includes('acquireVsCodeApi()'), 'extracted block is not the panel script');
-    // 静态性守卫：独立文件不应残留模板插值
-    assert.ok(!script.includes('${'), 'page script must be static (no ${} interpolation leftovers)');
-    assert.doesNotThrow(() => new vm.Script(script, { filename: 'serialPortAssist.page.js' }));
+    for (const name of ['assistModbus.js', 'assist.js']) {
+      const script = readWebviewFile(name);
+      // 静态性守卫：独立文件不应残留模板插值
+      assert.ok(!script.includes('${'), name + ' must be static (no ${} interpolation leftovers)');
+      assert.doesNotThrow(() => new vm.Script(script, { filename: name }));
+    }
+    assert.ok(readWebviewFile('assist.js').includes('acquireVsCodeApi()'), 'extracted block is not the panel script');
   });
 
   it('#2 every page message type has a matching host branch', () => {
@@ -65,7 +68,7 @@ describe('串口助手页脚本（语法守卫）', () => {
     assert.deepEqual(handled, [...EXPECTED_PAGE_MESSAGES].sort());
     // 对账二：每个宿主处理的类型，页面脚本中必须存在其带引号字面量（发送点或
     // 三元分支两侧均算）——宿主有分支而页面从不发送（按钮失效类缺陷）在此暴露
-    const pageScript = readPageScript();
+    const pageScript = readWebviewFile('assist.js');
     for (const type of EXPECTED_PAGE_MESSAGES) {
       assert.ok(
         pageScript.includes(`'${type}'`),

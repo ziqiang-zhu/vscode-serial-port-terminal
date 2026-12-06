@@ -63,5 +63,22 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
 .slotRow button { padding: 3px 8px; }
 .slotHex { display: flex; align-items: center; gap: 2px; flex: none; }
 input[type="checkbox"] { accent-color: var(--vscode-button-background); margin: 0; }
-.slotRow input.invalid, #sendInput.invalid { border-color: var(--vscode-errorForeground); }
+.slotRow input.invalid, #sendInput.invalid, .mbRow input.invalid { border-color: var(--vscode-errorForeground); }
 .muted { color: var(--vscode-descriptionForeground); }
+#mbbar { flex: none; display: none; padding: 11px 8px; }
+#leftCol.modbus #sendbar { display: none; }
+#leftCol.modbus #mbbar { display: block; }
+#mbRows { display: flex; flex-direction: column; gap: 6px; }
+.mbRow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mbRow input { height: 24px; box-sizing: border-box; }
+.mbAddr, .mbCrc { flex: none; width: 5em; }
+.mbFc { flex: none; width: 8em; }
+.mbData { flex: 1 1 160px; min-width: 160px; }
+.mbCrc { color: var(--vscode-descriptionForeground); pointer-events: none; }
+.mbActions { flex: none; display: flex; gap: 6px; }
+#mbbar button { flex: none; box-sizing: border-box; height: 24px; }
+.mbSend { padding: 0 8px; }
+.mbPlus, .mbDel { width: 24px; padding: 0; line-height: 1; }
+.mbPlus.off { visibility: hidden; }
+#mbError { color: var(--vscode-errorForeground); padding: 0 8px 4px; }
+#mbError:empty { display: none; }

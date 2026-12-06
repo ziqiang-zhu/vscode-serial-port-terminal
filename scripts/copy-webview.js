@@ -1,6 +1,6 @@
-// 复制 SerialPortAssist 的 webview 静态资产（页面三件套：assist.css / assist.js /
-// assist.body.html）到目标树的同相对路径。tsc 只发射 JS：build.js（dist）与
-// npm test（out-test/src）在编译后各调一次本模块补齐资产。
+// 复制 SerialPortAssist 的 webview 静态资产（assist.css / assist.body.html /
+// assist.js / assistModbus.js）到目标树的同相对路径。tsc 只发射 JS：build.js（dist）
+// 与 npm test（out-test/src）在编译后各调一次本模块补齐资产。
 // 用法：node scripts/copy-webview.js <目标树根>（如 out-test/src）；也可 require 后传根路径。
 'use strict';
 

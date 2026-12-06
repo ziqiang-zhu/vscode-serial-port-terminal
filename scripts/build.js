@@ -31,8 +31,8 @@ try {
   process.exit(code);
 }
 
-// 3. webview 静态资产（SerialPortAssist 页面三件套）：tsc 只发射 JS，模板外置的
-//    css/js/html 在此补拷进产物树同相对路径（缺失时页面空白——失败即中止交换）。
+// 3. webview 静态资产（SerialPortAssist 页面的 css/js/html）：tsc 只发射 JS，模板
+//    外置的静态文件在此补拷进产物树同相对路径（缺失时页面空白——失败即中止交换）。
 require('./copy-webview')(tmpDir);
 
 // 4. 测试构建：产物级注入开关值（源码不变）。替换后断言恰好命中 1 处——

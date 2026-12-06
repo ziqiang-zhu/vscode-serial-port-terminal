@@ -141,5 +141,15 @@
   "CRLF": "CRLF",
   "Send": "Send",
   "Hex input must contain an even number of digits.": "Hex input must contain an even number of digits.",
-  "Hex input contains invalid characters.": "Hex input contains invalid characters."
+  "Hex input contains invalid characters.": "Hex input contains invalid characters.",
+  "Modbus RTU": "Modbus RTU",
+  "Address": "Address",
+  "Function code": "Function code",
+  "Data": "Data",
+  "CRC": "CRC",
+  "Insert row below": "Insert row below",
+  "Remove row": "Remove row",
+  "Address is required and must be 00–F7.": "Address is required and must be 00–F7.",
+  "Function code is required and must be 01–7F.": "Function code is required and must be 01–7F.",
+  "Data must be hex bytes, up to 252.": "Data must be hex bytes, up to 252."
 }

@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.3]
+
+### Added
+- Serial Port Assist gains Modbus RTU frame composing: after "Modbus RTU" is ticked in the toolbar, the input bar is replaced by frame rows split into address / function code / data, with the checksum computed and sent with the frame
+
 ## [1.7.2]
 
 ### Added

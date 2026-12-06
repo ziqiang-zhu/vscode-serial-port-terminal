@@ -872,8 +872,9 @@ export class SerialPortAssist extends SerialPortConsumer {
   private buildHtml(): string {
     const nonce = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
     // 界面文案集中在宿主侧 l10n 定值后经 JSON 岛下发（webview 无 l10n 运行时——
-    // 对齐虚拟设备控制台先例）。页面三件套为独立静态文件（webview/assist.css /
-    // assist.js / assist.body.html），构建链负责拷贝进 dist 与 out-test。
+    // 对齐虚拟设备控制台先例）。页面静态文件（webview/assist.css / assist.body.html /
+    // assist.js / assistModbus.js）由构建链拷贝进 dist 与 out-test，纯逻辑脚本
+    // assistModbus.js 在页脚本之前内联。
     const L = {
       connected: vscode.l10n.t('Connected'),
       disconnected: vscode.l10n.t('Disconnected: {0}', this.hostPath),
@@ -918,6 +919,16 @@ export class SerialPortAssist extends SerialPortConsumer {
       send: vscode.l10n.t('Send'),
       errOddLength: vscode.l10n.t('Hex input must contain an even number of digits.'),
       errInvalidChar: vscode.l10n.t('Hex input contains invalid characters.'),
+      modbusMode: vscode.l10n.t('Modbus RTU'),
+      mbAddress: vscode.l10n.t('Address'),
+      mbFunctionCode: vscode.l10n.t('Function code'),
+      mbData: vscode.l10n.t('Data'),
+      mbCrc: vscode.l10n.t('CRC'),
+      mbInsertRow: vscode.l10n.t('Insert row below'),
+      mbRemoveRow: vscode.l10n.t('Remove row'),
+      mbErrAddress: vscode.l10n.t('Address is required and must be 00–F7.'),
+      mbErrFunctionCode: vscode.l10n.t('Function code is required and must be 01–7F.'),
+      mbErrData: vscode.l10n.t('Data must be hex bytes, up to 252.'),
     };
     const read = (name: string) => fs.readFileSync(path.join(__dirname, 'webview', name), 'utf8');
     const payload = JSON.stringify({ L, renderLimit: ASSIST_BUFFER_LIMIT });
@@ -933,6 +944,9 @@ ${read('assist.css')}
 <body>
 ${read('assist.body.html')}
 <script nonce="${nonce}">window.__ASSIST__ = ${payload};</script>
+<script nonce="${nonce}">
+${read('assistModbus.js')}
+</script>
 <script nonce="${nonce}">
 ${read('assist.js')}
 </script>

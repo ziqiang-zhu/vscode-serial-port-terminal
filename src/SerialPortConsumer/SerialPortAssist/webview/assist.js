@@ -10,6 +10,7 @@
   const lineEndingEl = document.getElementById('lineEnding');
   const sendErrorEl = document.getElementById('sendError');
   const RENDER_LIMIT = window.__ASSIST__.renderLimit;
+  const Modbus = window.AssistModbus;
 
   // l10n 文案填充：宿主经 JSON 岛下发（webview 无 l10n 运行时）；data-l 元素启动时填充。
   document.querySelectorAll('[data-l]').forEach(el => {
@@ -137,6 +138,7 @@
       el.loopBtn.disabled = true;
       el.loopBtn.textContent = L.loop;
     }
+    setMbRowsEnabled(false);
     const btnSeqEl = document.getElementById('btnSeq');
     btnSeqEl.disabled = true;
     btnSeqEl.textContent = L.seqSend;
@@ -230,6 +232,132 @@
     sendErrorEl.textContent = '';
   });
   sendInput.placeholder = L.textPlaceholder;
+
+  // Modbus 模式（页内会话态，默认关）：输入栏换成组帧输入栏，组帧结果经 HEX 发送通路
+  // 发出，不进发送历史；组帧栏内容驻留页面，退出模式后再进入不丢失。纯逻辑在
+  // assistModbus.js，这里只管 DOM 与消息。
+  const leftColEl = document.getElementById('leftCol');
+  const mbRowsEl = document.getElementById('mbRows');
+  const mbErrorEl = document.getElementById('mbError');
+  const mbRows = [];
+  const setMbRowsEnabled = (enabled) => {
+    for (const row of mbRows) {
+      row.addr.disabled = !enabled;
+      row.fc.disabled = !enabled;
+      row.data.disabled = !enabled;
+      row.crc.disabled = !enabled;
+      row.sendBtn.disabled = !enabled;
+    }
+  };
+  // 满八栏时「+」全部置灰，第八行的「+」不显示但保留占位使输入框对齐；仅剩一栏时不可删
+  const syncMbButtons = () => {
+    const full = mbRows.length >= Modbus.MAX_ROWS;
+    mbRows.forEach((row, index) => {
+      row.plus.disabled = full;
+      row.plus.classList.toggle('off', full && index === Modbus.MAX_ROWS - 1);
+      row.delBtn.disabled = mbRows.length <= 1;
+    });
+  };
+  const refreshMbRow = (row) => {
+    const address = Modbus.parseAddress(row.addr.value);
+    const functionCode = Modbus.parseFunctionCode(row.fc.value);
+    const data = Modbus.parseData(row.data.value);
+    row.crc.value = address !== null && functionCode !== null && data !== null
+      ? toHex(Modbus.composeFrame(address, functionCode, data).slice(-2))
+      : '';
+    return { address, functionCode, data };
+  };
+  const sendMbRow = (row) => {
+    if (closed) { return; }
+    const { address, functionCode, data } = refreshMbRow(row);
+    const badAddress = address === null;
+    const badFunctionCode = functionCode === null;
+    const badData = data === null;
+    row.addr.classList.toggle('invalid', badAddress);
+    row.fc.classList.toggle('invalid', badFunctionCode);
+    row.data.classList.toggle('invalid', badData);
+    // 提示取地址、功能码、数据顺序上第一个非法栏的文案
+    const error = badAddress ? L.mbErrAddress : badFunctionCode ? L.mbErrFunctionCode : badData ? L.mbErrData : '';
+    if (error !== '') {
+      mbErrorEl.textContent = error;
+      return;
+    }
+    mbErrorEl.textContent = '';
+    vscode.postMessage({ type: 'sendHex', text: toHex(Modbus.composeFrame(address, functionCode, data)) });
+  };
+  // after 给定时插到该栏下方，否则追加到末尾
+  const addMbRow = (after) => {
+    if (mbRows.length >= Modbus.MAX_ROWS) { return undefined; }
+    // 栏目名以占位文字显示在输入框内，与输入栏发送框的做法相同
+    const makeInput = (className, maxLength, placeholder) => {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = className;
+      if (maxLength > 0) { input.maxLength = maxLength; }
+      input.placeholder = placeholder;
+      input.disabled = closed;
+      return input;
+    };
+    const row = {
+      plus: document.createElement('button'),
+      addr: makeInput('mbAddr', 2, L.mbAddress),
+      fc: makeInput('mbFc', 2, L.mbFunctionCode),
+      data: makeInput('mbData', 0, L.mbData),
+      crc: makeInput('mbCrc', 0, L.mbCrc),
+      sendBtn: document.createElement('button'),
+      delBtn: document.createElement('button'),
+      el: document.createElement('div'),
+    };
+    // 校验栏只展示不交互：只读、不进 Tab 顺序，鼠标事件由样式表屏蔽，点不到也选不中
+    row.crc.readOnly = true;
+    row.crc.tabIndex = -1;
+    row.el.className = 'mbRow';
+    row.plus.className = 'secondary mbPlus';
+    row.plus.textContent = '+';
+    row.plus.title = L.mbInsertRow;
+    row.sendBtn.className = 'mbSend';
+    row.sendBtn.textContent = L.send;
+    row.sendBtn.disabled = closed;
+    row.delBtn.className = 'secondary mbDel';
+    row.delBtn.textContent = '×';
+    row.delBtn.title = L.mbRemoveRow;
+    // 发送与删除成组：栏宽不足时两个按钮一起换行，不拆开
+    const actions = document.createElement('span');
+    actions.className = 'mbActions';
+    actions.append(row.sendBtn, row.delBtn);
+    row.el.append(row.plus, row.addr, row.fc, row.data, row.crc, actions);
+    mbRowsEl.insertBefore(row.el, after ? after.el.nextSibling : null);
+    mbRows.splice(after ? mbRows.indexOf(after) + 1 : mbRows.length, 0, row);
+    row.plus.addEventListener('click', () => {
+      const added = addMbRow(row);
+      if (added) { added.addr.focus(); }
+    });
+    row.delBtn.addEventListener('click', () => {
+      if (mbRows.length <= 1) { return; }
+      row.el.remove();
+      mbRows.splice(mbRows.indexOf(row), 1);
+      mbErrorEl.textContent = '';
+      syncMbButtons();
+    });
+    row.sendBtn.addEventListener('click', () => { sendMbRow(row); });
+    for (const input of [row.addr, row.fc, row.data]) {
+      input.addEventListener('input', () => {
+        input.classList.remove('invalid');
+        mbErrorEl.textContent = '';
+        refreshMbRow(row);
+      });
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { sendMbRow(row); }
+      });
+    }
+    syncMbButtons();
+    refreshMbRow(row);
+    return row;
+  };
+  document.getElementById('mbToggle').addEventListener('change', (ev) => {
+    leftColEl.classList.toggle('modbus', ev.target.checked);
+    if (ev.target.checked && mbRows.length === 0) { addMbRow(); }
+  });
   document.getElementById('displayMode').addEventListener('change', (ev) => {
     mode = ev.target.value;
     refreshRows();
