@@ -2,6 +2,13 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.11]
+
+### Changed
+- Serial Port Assist one-shot file sends now write in chunks waiting for the serial drain (backpressure); the stop button aborts the pump, as does disconnecting
+- The Serial Port Assist line-playback interval can now be tuned live while playing or paused, and the loop checkbox is locked during playback
+- Serial Port Assist releases the loaded file cache on disconnect and when switching files
+
 ## [1.7.10]
 
 ### Fixed

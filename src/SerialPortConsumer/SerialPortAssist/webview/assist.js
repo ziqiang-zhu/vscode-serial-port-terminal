@@ -174,6 +174,7 @@
     document.getElementById('btnRecord').disabled = true;
     document.getElementById('btnBridge').disabled = true;
     document.getElementById('intervalMs').disabled = true;
+    document.getElementById('fileLoop').disabled = true;
     document.getElementById('btnPickFile').disabled = true;
     document.getElementById('btnFileOnce').disabled = true;
     document.getElementById('btnFileLines').disabled = true;
@@ -208,6 +209,7 @@
   let fileLoaded = false;
   let fileActive = false;
   let filePaused = false;
+  let filePumping = false;
   const pushHistory = (entry) => {
     const last = history[history.length - 1];
     if (last && last.text === entry.text && last.mode === entry.mode) { return; }
@@ -591,21 +593,23 @@
     fileLoaded = !!info;
     fileActive = fileLoaded && info.active === true;
     filePaused = fileLoaded && info.paused === true;
+    filePumping = fileLoaded && info.pumping === true;
     fileNameEl.textContent = info ? info.name : '';
-    const playing = fileActive || filePaused;
+    const playing = fileActive || filePaused || filePumping;
     btnPickFile.disabled = closed || playing;
     btnFileOnce.disabled = closed || !fileLoaded || playing;
-    btnFileLines.disabled = closed || !fileLoaded;
-    btnFileStop.disabled = closed || !playing;
+    btnFileLines.disabled = closed || !fileLoaded || filePumping;
+    btnFileStop.disabled = closed || (!fileActive && !filePaused);
+    fileLoopEl.disabled = closed || playing;
     btnFileLines.textContent = fileActive ? L.pauseLines : filePaused ? L.resumeLines : L.sendLines;
     fileProgressEl.textContent = info && info.total > 0 ? info.index + '/' + info.total : '';
   };
   btnPickFile.addEventListener('click', () => {
-    if (closed || fileActive || filePaused) { return; }
+    if (closed || fileActive || filePaused || filePumping) { return; }
     vscode.postMessage({ type: 'pickSendFile' });
   });
   btnFileOnce.addEventListener('click', () => {
-    if (!closed && fileLoaded && !fileActive && !filePaused) { vscode.postMessage({ type: 'sendFileOnce' }); }
+    if (!closed && fileLoaded && !fileActive && !filePaused && !filePumping) { vscode.postMessage({ type: 'sendFileOnce' }); }
   });
   btnFileLines.addEventListener('click', () => {
     if (closed || !fileLoaded) { return; }
@@ -624,6 +628,12 @@
   btnFileStop.addEventListener('click', () => {
     if (closed || !fileLoaded) { return; }
     vscode.postMessage({ type: 'stopFileSend' });
+  });
+  // 播放/暂停中改间隔实时生效（change = 提交值而非每次按键）
+  intervalInput.addEventListener('change', () => {
+    if (!closed && (fileActive || filePaused)) {
+      vscode.postMessage({ type: 'updateFileSendInterval', interval: Number(intervalInput.value) || 0 });
+    }
   });
 
   // 槽发送面板：8 槽——HEX 勾选 + 输入 + 单发（不清框）+ 循环开关

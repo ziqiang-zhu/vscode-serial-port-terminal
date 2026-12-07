@@ -312,6 +312,25 @@ describe('串口助手连接模式（自装配）', () => {
       );
       assist.stopFileSend();
       assert.equal(assist.isFileSendActive(), false);
+      // 一次性分块写（>4096 字节跨多块）：tx 尾段拼接 = 原始字节
+      const big = path.join(temp.dir, 'big.bin');
+      const bigRaw = Buffer.concat([Buffer.alloc(4096, 0x41), Buffer.alloc(4096, 0x42), Buffer.from('tail', 'utf8')]);
+      fs.writeFileSync(big, bigRaw);
+      // 无行尾字节 → 整文件 1 行块；一次性泵按 4096 字节分 3 次写
+      assert.equal(await assist.loadSendFile(big), 1);
+      assert.equal(await assist.sendFileOnce(), true);
+      await waitFor(
+        'chunked one-shot tail equals the raw bytes',
+        () => {
+          const tx = assist
+            .snapshotEntries()
+            .filter(entry => entry.dir === 'tx')
+            .map(entry => entry.bytes);
+          const joined = Buffer.concat(tx);
+          return joined.length >= bigRaw.length && joined.subarray(joined.length - bigRaw.length).equals(bigRaw);
+        },
+        2000
+      );
     } finally {
       await harness.service.disconnect(device);
       temp.dispose();

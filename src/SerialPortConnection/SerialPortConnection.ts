@@ -58,6 +58,10 @@ export class SerialPortConnection implements SerialPortConsumerHost {
     return this.handle.write(data);
   }
 
+  public onDrain(listener: () => void): void {
+    this.handle.onDrain(listener);
+  }
+
   public requestDisconnect(): void {
     this.onCloseRequested();
   }

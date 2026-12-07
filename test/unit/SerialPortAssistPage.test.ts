@@ -42,6 +42,7 @@ const EXPECTED_PAGE_MESSAGES = [
   'stopFileSend',
   'pauseFileSend',
   'resumeFileSend',
+  'updateFileSendInterval',
 ];
 
 describe('串口助手页脚本（语法守卫）', () => {

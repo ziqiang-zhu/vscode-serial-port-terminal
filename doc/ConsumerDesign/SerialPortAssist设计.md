@@ -121,12 +121,12 @@ class SerialPortAssist extends SerialPortConsumer {
 
 | 项 | 契约 |
 |---|---|
-| 装载 | 选择文件（宿主对话框）→ 异步读取并按字节扫描切行（`\r\n` / `\n` / `\r` 三种行尾都识别，行尾字节保留在块尾，空行即只发行尾字节的块，不做任何解码），行块缓存；读取失败弹错误提示、不装载 |
-| 一次性发送 | 发送文件原始字节（含文件自身换行）——与逐行发送字节等价，二进制安全；播放/暂停中拒绝 |
+| 装载 | 选择文件（宿主对话框）→ 异步读取并按字节扫描切行（`\r\n` / `\n` / `\r` 三种行尾都识别，行尾字节保留在块尾，空行即只发行尾字节的块，不做任何解码），行块缓存；读取失败弹错误提示、不装载；断开与切换装载时释放旧文件缓存 |
+| 一次性发送 | 分块写 + 背压（每块 4096 字节，写满内核缓冲等 drain 再续；停止按钮可中止，断开自动中止）——与逐行发送字节等价，二进制安全；播放/暂停/泵送中拒绝 |
 | 逐行播放 | 按间隔逐块发送（块 = 含原行尾的行）；支持暂停（保留进度）、继续（从暂停块恢复）、停止（复位回首块）；EOF 停止或循环回首块 |
 | 进度 | 页内显示 `当前块/总块数` 与文件名，随 `state` 更新 |
-| 间隔 | 与发送槽共用同一输入框；暂停/继续沿用启动时的间隔 |
-| 播放守卫 | 播放/暂停中「选择文件」与「一次性发送」禁用（页面禁用 + 宿主拒绝双保险），先停止再操作 |
+| 间隔 | 与发送槽共用同一输入框；播放/暂停中修改实时生效；循环勾选播放中禁用（启动时固化） |
+| 播放守卫 | 播放/暂停/一次性泵送中「选择文件」与「一次性发送」禁用、逐块发送禁用（页面禁用 + 宿主拒绝双保险）；停止按钮可中止泵送 |
 
 行块按序拼接即原文件字节——逐行发送与一次性发送的差异只在节奏。行尾符下拉只作用于发送栏文本发送，不影响文件发送。
 
@@ -316,9 +316,9 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 | `state` | `{connection, recording, file?, bridge: {active}, seq: {active}}` | 状态变化（变更检测后才推送） |
 | `sendError` | `{reason: 'odd-length' \| 'invalid-char'}` | 发送校验失败（宿主侧 HEX 解析失败时下发，页内发送栏展示对应错误提示） |
 
-`file` 为 `{name, total, index, active, paused}`，未装载文件时缺省。`seq.active` 表示顺序发送是否运行中。
+`file` 为 `{name, total, index, active, paused, pumping}`，未装载文件时缺省。`seq.active` 表示顺序发送是否运行中。
 
-- 页 → 宿主：`ready`（页就绪/重载握手，宿主整体重放缓冲现存量）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop` / `seqSend` / `seqStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1），Modbus 模式切换与组帧亦同（§5.6），组帧结果经 `sendHex` 发出；
+- 页 → 宿主：`ready`（页就绪/重载握手，宿主整体重放缓冲现存量）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop` / `seqSend` / `seqStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend` / `updateFileSendInterval`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1），Modbus 模式切换与组帧亦同（§5.6），组帧结果经 `sendHex` 发出；
 - 断开后（`state.connection` 转入 `closed`）：页内横幅提示「已断开」，并禁用发送区（含 Modbus 组帧栏的输入框与发送按钮）、记录与桥开关、文件选择与三个操作按钮、间隔输入框、全部槽控件与顺序发送控件，槽循环按钮与顺序发送按钮文案复位；面板保留可回看。
 
 ## 9. 树视图双连接入口
