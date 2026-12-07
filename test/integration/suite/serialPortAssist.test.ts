@@ -273,16 +273,17 @@ describe('串口助手连接模式（自装配）', () => {
     const assist = instances.at(-1);
     assert.ok(assist);
     try {
-      // 装载：3 行（过滤尾随空行）；一次性发送 = 原始字节（含文件原始 \n 行尾）
-      assert.equal(assist.loadSendFile(file, 'cr'), 3);
+      // 装载：3 块（字节切行，块含原行尾）；一次性发送 = 原始字节（含文件原始 \n 行尾）
+      assert.equal(await assist.loadSendFile(file), 3);
       assert.equal(await assist.sendFileOnce(), true);
       await waitFor(
         'raw file bytes as one tx entry',
         () => assist.snapshotEntries().some(entry => entry.bytes.toString() === 'cmd1\ncmd2\ncmd3\n'),
         2000
       );
-      // 逐行（无循环）：每行补行尾符 \r，EOF 自动停
+      // 逐行（无循环）：每块带原行尾 \n，EOF 自动停；播放中一次性发送被拒绝
       assert.ok(assist.startFileSend(50, false));
+      assert.equal(await assist.sendFileOnce(), false, 'one-shot rejected during playback');
       await waitFor(
         'all three lines sent as tx entries',
         () => {
@@ -290,15 +291,15 @@ describe('串口助手连接模式（自装配）', () => {
             .snapshotEntries()
             .filter(entry => entry.dir === 'tx')
             .map(entry => entry.bytes.toString());
-          return lines.includes('cmd1\r') && lines.includes('cmd2\r') && lines.includes('cmd3\r');
+          return lines.includes('cmd1\n') && lines.includes('cmd2\n') && lines.includes('cmd3\n');
         },
         2000
       );
       assert.equal(assist.isFileSendActive(), false, 'EOF without loop stops the player');
-      const cmd1Count = assist.snapshotEntries().filter(entry => entry.bytes.toString() === 'cmd1\r').length;
+      const cmd1Count = assist.snapshotEntries().filter(entry => entry.bytes.toString() === 'cmd1\n').length;
       await new Promise(resolve => setTimeout(resolve, 150));
       assert.equal(
-        assist.snapshotEntries().filter(entry => entry.bytes.toString() === 'cmd1\r').length,
+        assist.snapshotEntries().filter(entry => entry.bytes.toString() === 'cmd1\n').length,
         cmd1Count,
         'stopped player stays frozen'
       );
@@ -306,7 +307,7 @@ describe('串口助手连接模式（自装配）', () => {
       assert.ok(assist.startFileSend(50, true));
       await waitFor(
         'looped back to cmd1',
-        () => assist.snapshotEntries().filter(entry => entry.bytes.toString() === 'cmd1\r').length >= cmd1Count + 1,
+        () => assist.snapshotEntries().filter(entry => entry.bytes.toString() === 'cmd1\n').length >= cmd1Count + 1,
         2000
       );
       assist.stopFileSend();
@@ -326,12 +327,12 @@ describe('串口助手连接模式（自装配）', () => {
     const assist = instances.at(-1);
     assert.ok(assist);
     try {
-      assert.equal(assist.loadSendFile(file, 'cr'), 3);
+      assert.equal(await assist.loadSendFile(file), 3);
       assert.ok(assist.startFileSend(60, false));
-      // 播放到第 2 行可见后暂停（进度保留）
+      // 播放到第 2 块可见后暂停（进度保留）
       await waitFor(
         'p2 tx entry',
-        () => assist.snapshotEntries().some(entry => entry.bytes.toString() === 'p2\r'),
+        () => assist.snapshotEntries().some(entry => entry.bytes.toString() === 'p2\n'),
         2000
       );
       assist.pauseFileSend();
@@ -344,19 +345,19 @@ describe('串口助手连接模式（自装配）', () => {
         frozen,
         'paused player stays frozen'
       );
-      // 继续：剩余行发完（p3）且 EOF 自动停（无循环）
+      // 继续：剩余块发完（p3）且 EOF 自动停（无循环）
       assert.equal(assist.resumeFileSend(), true);
       await waitFor(
         'p3 tx entry after resume',
-        () => assist.snapshotEntries().some(entry => entry.bytes.toString() === 'p3\r'),
+        () => assist.snapshotEntries().some(entry => entry.bytes.toString() === 'p3\n'),
         2000
       );
       await waitFor('player auto-stops at EOF', () => !assist.isFileSendActive() && !assist.isFileSendPaused(), 2000);
-      // 停止复位：重新开始从首行播放
+      // 停止复位：重新开始从首块播放
       assert.ok(assist.startFileSend(60, false));
       await waitFor(
         'restart from p1',
-        () => assist.snapshotEntries().some(entry => entry.bytes.toString() === 'p1\r'),
+        () => assist.snapshotEntries().some(entry => entry.bytes.toString() === 'p1\n'),
         2000
       );
       assist.stopFileSend();

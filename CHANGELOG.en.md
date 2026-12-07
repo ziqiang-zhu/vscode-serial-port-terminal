@@ -2,6 +2,15 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.10]
+
+### Fixed
+- Serial Port Assist file sending now reads asynchronously, shows an error when the file cannot be read, and no longer blocks the extension host
+
+### Changed
+- Serial Port Assist line playback now sends the file as raw byte chunks, keeping each line's own terminator (empty lines send theirs), matching the one-shot send byte for byte; the line-ending dropdown no longer affects file sending
+- Serial Port Assist disables picking a file and the one-shot send while the player is running
+
 ## [1.7.9]
 
 ### Fixed

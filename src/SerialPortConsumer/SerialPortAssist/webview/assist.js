@@ -583,27 +583,29 @@
 
   const intervalInput = document.getElementById('intervalMs');
 
-  // 文件发送：文件内容驻留宿主（装载后的行表），页面只显示文件名与
+  // 文件发送：文件内容驻留宿主（装载后的行块），页面只显示文件名与
   // 进度；循环勾选 = 逐行 EOF 后循环（文件周期发送）。逐行三态按钮：
   // 空闲 → 开始；播放中 → 暂停；暂停中 → 继续；停止按钮 = 复位重头。
+  // 播放/暂停中禁用「选择文件」与「一次性发送」（先停止再操作）。
   const applyFile = (info) => {
     fileLoaded = !!info;
     fileActive = fileLoaded && info.active === true;
     filePaused = fileLoaded && info.paused === true;
     fileNameEl.textContent = info ? info.name : '';
-    btnFileOnce.disabled = closed || !fileLoaded;
     const playing = fileActive || filePaused;
+    btnPickFile.disabled = closed || playing;
+    btnFileOnce.disabled = closed || !fileLoaded || playing;
     btnFileLines.disabled = closed || !fileLoaded;
     btnFileStop.disabled = closed || !playing;
     btnFileLines.textContent = fileActive ? L.pauseLines : filePaused ? L.resumeLines : L.sendLines;
     fileProgressEl.textContent = info && info.total > 0 ? info.index + '/' + info.total : '';
   };
   btnPickFile.addEventListener('click', () => {
-    if (closed) { return; }
-    vscode.postMessage({ type: 'pickSendFile', lineEnding: lineEndingEl.value });
+    if (closed || fileActive || filePaused) { return; }
+    vscode.postMessage({ type: 'pickSendFile' });
   });
   btnFileOnce.addEventListener('click', () => {
-    if (!closed && fileLoaded) { vscode.postMessage({ type: 'sendFileOnce' }); }
+    if (!closed && fileLoaded && !fileActive && !filePaused) { vscode.postMessage({ type: 'sendFileOnce' }); }
   });
   btnFileLines.addEventListener('click', () => {
     if (closed || !fileLoaded) { return; }

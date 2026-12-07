@@ -5,6 +5,7 @@ import {
   applyLineEnding,
   interpretEscapes,
   parseHexInput,
+  splitFileLines,
   isLineEnding,
 } from '../../src/SerialPortConsumer/SerialPortAssist/assistFormat';
 
@@ -100,5 +101,36 @@ describe('isLineEnding（页上行参校验）', () => {
     assert.equal(isLineEnding('CR'), false);
     assert.equal(isLineEnding(undefined), false);
     assert.equal(isLineEnding(42), false);
+  });
+});
+
+describe('splitFileLines（文件字节分行）', () => {
+  it('#23 splits CRLF and LF lines keeping their own endings', () => {
+    const chunks = splitFileLines(Buffer.from('A\r\nB\nC'));
+    assert.deepEqual(chunks.map(chunk => chunk.toString('utf-8')), ['A\r\n', 'B\n', 'C']);
+  });
+
+  it('#24 splits CR-only files on the lone carriage return', () => {
+    const chunks = splitFileLines(Buffer.from('A\rB\rC'));
+    assert.deepEqual(chunks.map(chunk => chunk.toString('utf-8')), ['A\r', 'B\r', 'C']);
+  });
+
+  it('#25 empty lines become terminator-only chunks', () => {
+    const chunks = splitFileLines(Buffer.from('A\r\n\r\nB\r\n'));
+    assert.deepEqual(chunks.map(chunk => chunk.toString('utf-8')), ['A\r\n', '\r\n', 'B\r\n']);
+  });
+
+  it('#26 the last line without a terminator still becomes a chunk', () => {
+    const chunks = splitFileLines(Buffer.from('A\nB'));
+    assert.deepEqual(chunks.map(chunk => chunk.toString('utf-8')), ['A\n', 'B']);
+  });
+
+  it('#27 an empty file yields no chunks', () => {
+    assert.deepEqual(splitFileLines(Buffer.alloc(0)), []);
+  });
+
+  it('#28 concatenating the chunks reproduces the original bytes', () => {
+    const raw = Buffer.from([0x30, 0x0d, 0x0a, 0x00, 0xff, 0x0a, 0xe4, 0xbd, 0xa0]);
+    assert.equal(Buffer.concat(splitFileLines(raw)).equals(raw), true);
   });
 });

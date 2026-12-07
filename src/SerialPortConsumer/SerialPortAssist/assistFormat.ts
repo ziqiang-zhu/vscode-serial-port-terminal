@@ -1,7 +1,7 @@
 // 发送侧纯函数（无 vscode 依赖——契约见 doc/ConsumerDesign/SerialPortAssist设计.md §5.2）：
 // 文本模式 = 字面转义解释 + 行尾符追加 + UTF-8 编码；HEX 模式 = 十六进制串解析
 //（大小写不敏感、任意空白分隔、奇数半字节与非法字符拒绝、空输入 → 空字节、
-// 不加行尾符——字节原文精确语义）。
+// 不加行尾符——字节原文精确语义）；文件装载分行 = 按字节扫描、保留原行尾（§5.4）。
 
 export type AssistLineEnding = 'none' | 'cr' | 'lf' | 'crlf';
 
@@ -65,4 +65,34 @@ export function parseHexInput(text: string): ParseHexResult {
     bytes[i / 2] = Number.parseInt(pair, 16);
   }
   return { ok: true, bytes };
+}
+
+/**
+ * 文件装载分行：按字节扫描，`\r\n` / `\n` / `\r` 都识别为行尾且原样保留在
+ * 块尾（空行即只含行尾字节的块），不做任何解码（二进制安全）；末行无行尾
+ * 也成块，空文件返回空数组。各块按序拼接与原始字节完全一致。
+ */
+export function splitFileLines(raw: Buffer): Buffer[] {
+  const chunks: Buffer[] = [];
+  let start = 0;
+  let index = 0;
+  while (index < raw.length) {
+    const byte = raw[index];
+    if (byte === 0x0a) {
+      chunks.push(raw.subarray(start, index + 1));
+      start = index + 1;
+      index += 1;
+    } else if (byte === 0x0d) {
+      const end = raw[index + 1] === 0x0a ? index + 2 : index + 1;
+      chunks.push(raw.subarray(start, end));
+      start = end;
+      index = end;
+    } else {
+      index += 1;
+    }
+  }
+  if (start < raw.length) {
+    chunks.push(raw.subarray(start));
+  }
+  return chunks;
 }

@@ -19,6 +19,7 @@ import {
   interpretEscapes,
   isLineEnding,
   parseHexInput,
+  splitFileLines,
 } from './assistFormat';
 
 // 宿主 → 页下行消息（契约见 doc/ConsumerDesign/SerialPortAssist设计.md §8）。
@@ -67,12 +68,11 @@ interface BridgeMessage {
   type: 'bridgeStart' | 'bridgeStop';
 }
 
-// 文件发送：选文件（宿主对话框）→ 装载（按行拆分 + 原始字节缓存）→
+// 文件发送：选文件（宿主对话框）→ 装载（字节切行缓存）→
 // 一次性原发 / 逐行播放（暂停/继续/停止状态机；循环 = 文件周期发送）；
-// 行尾符沿用页面行尾符设置。
+// 播放/暂停中不受理装载与一次性发送（页面同步禁用，宿主双保险）。
 interface FileMessage {
   type: 'pickSendFile' | 'sendFileOnce' | 'startFileSend' | 'stopFileSend' | 'pauseFileSend' | 'resumeFileSend';
-  lineEnding?: unknown;
   interval?: unknown;
   loop?: unknown;
 }
@@ -135,8 +135,8 @@ export class SerialPortAssist extends SerialPortConsumer {
   // 槽循环定时器表：槽号 → 循环定时器；多槽并发 = 字节交织如实呈现。
   private readonly slotTimers = new Map<number, ReturnType<typeof setInterval>>();
   private readonly slotBytes = new Map<number, Buffer>();
-  // 文件发送：loadSendFile 时按行拆分（utf-8、过滤空行）并缓存原始字节
-  // ——一次性发送用原始字节（二进制安全），逐行发送用拆分行（按行尾符设置补行尾）。
+  // 文件发送：loadSendFile 时按字节切行并缓存（每块含自己的原行尾字节，空行
+  // 只发行尾字节）——一次性发送与逐行发送同源，均为文件原样字节。
   // 播放状态机：playing（定时器在跑）/ paused（暂停——停表保留进度）/ 停止（复位
   // 重头）；断开自动停（复位）。
   private sendFileRaw: Buffer | undefined;
@@ -418,31 +418,32 @@ export class SerialPortAssist extends SerialPortConsumer {
     return picked?.[0]?.fsPath;
   }
 
-  /** 装载发送文件：按行拆分（\r?\n、过滤空行）并缓存原始字节；返回总行数。 */
-  public loadSendFile(filePath: string, lineEnding: AssistLineEnding): number {
-    const raw = fs.readFileSync(filePath);
+  /** 装载发送文件：异步读取后按字节切行（块含原行尾字节）；失败弹提示并返回 0。 */
+  public async loadSendFile(filePath: string): Promise<number> {
+    let raw: Buffer;
+    try {
+      raw = await fs.promises.readFile(filePath);
+    } catch {
+      void vscode.window.showErrorMessage(vscode.l10n.t('Failed to read file: {0}', path.basename(filePath)));
+      return 0;
+    }
     this.sendFileRaw = raw;
     this.sendFileName = path.basename(filePath);
-    const ending = lineEnding === 'none' ? '' : lineEnding === 'cr' ? '\r' : lineEnding === 'lf' ? '\n' : '\r\n';
-    this.sendFileLines = raw
-      .toString('utf-8')
-      .split(/\r?\n/)
-      .filter(line => line.length > 0)
-      .map(line => Buffer.from(line + ending, 'utf-8'));
+    this.sendFileLines = splitFileLines(raw);
     this.sendFileIndex = 0;
     return this.sendFileLines.length;
   }
 
-  /** 文件一次性发送：装载后的原始字节原样发送（二进制安全，不补行尾）。 */
+  /** 文件一次性发送：装载后的原始字节原样发送（二进制安全，不补行尾）；播放/暂停中拒绝。 */
   public async sendFileOnce(): Promise<boolean> {
-    if (this.disconnected || !this.sendFileRaw || this.sendFileRaw.length === 0) {
+    if (this.disconnected || this.sendFileTimer || this.sendFilePaused || !this.sendFileRaw || this.sendFileRaw.length === 0) {
       return false;
     }
     this.transmit(this.sendFileRaw);
     return true;
   }
 
-  /** 文件逐行发送（loop = EOF 后循环，即文件周期发送）；断开自动停。 */
+  /** 文件逐块发送（loop = EOF 后循环，即文件周期发送）；断开自动停。 */
   public startFileSend(interval: number, loop: boolean): boolean {
     if (this.disconnected || this.sendFileTimer || this.sendFileLines.length === 0) {
       return false;
@@ -459,7 +460,7 @@ export class SerialPortAssist extends SerialPortConsumer {
       }
       const line = this.sendFileLines[this.sendFileIndex];
       if (!line) {
-        // EOF（循环关闭时理论上已被下面的末行急停覆盖，防御性保留）：停止
+        // EOF（循环关闭时理论上已被下面的末块急停覆盖，防御性保留）：停止
         if (this.sendFileLoop) {
           this.sendFileIndex = 0;
           return;
@@ -470,7 +471,7 @@ export class SerialPortAssist extends SerialPortConsumer {
       }
       this.transmit(line);
       this.sendFileIndex += 1;
-      // 末行急停（无循环）：发出最后一行即停止，指示与状态立即翻转
+      // 末块急停（无循环）：发出最后一块即停止，指示与状态立即翻转
       if (this.sendFileIndex >= this.sendFileLines.length && !this.sendFileLoop) {
         this.stopFileSend();
         this.postState(true);
@@ -480,7 +481,7 @@ export class SerialPortAssist extends SerialPortConsumer {
     return true;
   }
 
-  /** 暂停逐行播放：停表保留进度（sendFileIndex 不变），继续时从当前行恢复。 */
+  /** 暂停逐块播放：停表保留进度（sendFileIndex 不变），继续时从当前块恢复。 */
   public pauseFileSend(): void {
     if (this.sendFileTimer) {
       clearInterval(this.sendFileTimer);
@@ -490,7 +491,7 @@ export class SerialPortAssist extends SerialPortConsumer {
     }
   }
 
-  /** 继续逐行播放：从暂停位置恢复（进度保留，间隔沿用启动值）；无暂停/已发完则拒绝。 */
+  /** 继续逐块播放：从暂停位置恢复（进度保留，间隔沿用启动值）；无暂停/已发完则拒绝。 */
   public resumeFileSend(): boolean {
     if (this.disconnected || this.sendFileTimer || !this.sendFilePaused || this.sendFileLines.length === 0) {
       return false;
@@ -523,7 +524,7 @@ export class SerialPortAssist extends SerialPortConsumer {
     return true;
   }
 
-  /** 停止逐行播放：清定时器（真正停止发送）并复位进度（重新开始从首行播放）。 */
+  /** 停止逐块播放：清定时器（真正停止发送）并复位进度（重新开始从首块播放）。 */
   public stopFileSend(): void {
     if (this.sendFileTimer) {
       clearInterval(this.sendFileTimer);
@@ -796,20 +797,22 @@ export class SerialPortAssist extends SerialPortConsumer {
       return;
     }
     if (msg.type === 'pickSendFile' || msg.type === 'sendFileOnce' || msg.type === 'startFileSend' || msg.type === 'stopFileSend') {
-      const m = msg as FileMessage;
-      const ending = isLineEnding(m.lineEnding) ? m.lineEnding : DEFAULT_LINE_ENDING;
       if (msg.type === 'pickSendFile') {
+        if (this.sendFileTimer || this.sendFilePaused) {
+          return; // 播放/暂停中不受理装载（页面同步禁用，宿主双保险）
+        }
         void (async () => {
           const picked = await this.pickSendFile();
           if (!picked) {
             return;
           }
-          this.loadSendFile(picked, ending);
+          await this.loadSendFile(picked);
           this.postState(true);
         })();
       } else if (msg.type === 'sendFileOnce') {
         void this.sendFileOnce();
       } else if (msg.type === 'startFileSend') {
+        const m = msg as FileMessage;
         this.startFileSend(Number(m.interval) || 0, m.loop === true);
       } else {
         this.stopFileSend();
