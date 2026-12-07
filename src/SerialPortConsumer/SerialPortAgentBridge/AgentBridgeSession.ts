@@ -85,6 +85,12 @@ export class AgentBridgeSession {
       this.presenter.onChange();
       try {
         const address = await bridge.listen();
+        if (this.bridge !== bridge) {
+          // stop() 已在 listen 期间介入：清理已由取消方完成，保持静默
+          // （迟到 listening 的 close 事件被忽略，无 unhandled rejection）。
+          this.presenter.onChange();
+          return;
+        }
         this.address = `${address.host}:${address.port}`;
         this.presenter.onChange();
         this.presenter.onStarted(this.address, readonlyMode);

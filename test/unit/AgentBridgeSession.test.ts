@@ -246,6 +246,20 @@ describe('AgentBridgeSession（停止与分离）', () => {
     // 未关闭的监听句柄会让 node 进程不退出
     owner.consumers.get('serialPortAgentBridge')?.onClosed();
   });
+  it('#11 stop during listen stays silent whichever side wins the race', async () => {
+    const { session, owner, presenter } = makeSession([0]);
+    const pending = session.start();
+    await waitUntil(() => owner.added > 0); // bridge 已置位、listen 窗口
+    session.stop();
+    await pending; // 竞态两种结局（取消 / 启动完成后停止）都收敛为已停止
+    assert.ok(!session.active);
+    assert.equal(session.bridgeAddress, undefined);
+    assert.equal(presenter.failed.length, 0);
+    assert.equal(owner.consumers.size, 0);
+    await session.start(); // starting 已复位，可重新启动
+    assert.ok(session.active);
+    session.stop();
+  });
 });
 
 describe('AgentBridgeSession（桥客户端）', () => {

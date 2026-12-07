@@ -2,6 +2,11 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.12]
+
+### Fixed
+- Stopping a Serial Port Assist bridge right as it finishes starting no longer pops the late bridge-started notification
+
 ## [1.7.11]
 
 ### Changed
