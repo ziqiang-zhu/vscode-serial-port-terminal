@@ -2,6 +2,14 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.9]
+
+### Fixed
+- Serial Port Assist now removes only the oldest overflow rows once the display passes 5000 entries instead of rebuilding the whole area
+
+### Changed
+- The init message and the state.truncated field that the page never consumed are removed
+
 ## [1.7.8]
 
 ### Changed

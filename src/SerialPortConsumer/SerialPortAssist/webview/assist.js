@@ -144,9 +144,11 @@
     }
     if (entries.length > RENDER_LIMIT) {
       const drop = entries.length - RENDER_LIMIT;
-      entries.splice(0, drop);
+      // 与 Modbus 模式对称：只移除溢出的最旧行，不清空重建整个回显区
+      for (const dropped of entries.splice(0, drop)) {
+        if (dropped.el) { dropped.el.remove(); }
+      }
       hidden += drop;
-      if (!modbus) { refreshRows(); }
     }
     updateNotice();
     if (!paused) { dataEl.scrollTop = dataEl.scrollHeight; }

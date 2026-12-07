@@ -30,7 +30,6 @@ interface AppendMessage {
 interface StateMessage {
   type: 'state';
   connection: 'connected' | 'closed';
-  truncated: number;
   recording: boolean;
   file: { name: string; total: number; index: number; active: boolean; paused: boolean } | undefined;
   bridge: { active: boolean };
@@ -40,11 +39,6 @@ interface StateMessage {
 interface SendErrorMessage {
   type: 'sendError';
   reason: 'odd-length' | 'invalid-char';
-}
-
-interface InitMessage {
-  type: 'init';
-  path: string;
 }
 
 // 页 → 宿主上行消息：发送 / 记录开关 / 桥控制 / 槽发送 / 文件发送（发送历史与
@@ -172,7 +166,6 @@ export class SerialPortAssist extends SerialPortConsumer {
   // 100ms 批刷：seq 已推送水位 + 变更检测（无增量且状态未变时零 postMessage）。
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
   private pushedSeq = 0;
-  private lastTruncated = -1;
   private lastConnection: 'connected' | 'closed' | undefined;
   private lastRecording = false;
   private lastFileIndex = -1;
@@ -217,8 +210,8 @@ export class SerialPortAssist extends SerialPortConsumer {
       refreshAgentBridgeStatus();
     });
     panel.webview.html = this.buildHtml();
-    // init 不在此刻下发——页脚本就绪前 postMessage 会丢；页加载完成后经 ready
-    // 握手拉取（onPageMessage 'ready'，页重载后同样适用）。
+    // 页脚本就绪前 postMessage 会丢：页加载完成后经 ready 握手拉取全量
+    // （onPageMessage 'ready'，页重载后同样适用）。
     this.startFlushTimer();
   }
 
@@ -681,7 +674,6 @@ export class SerialPortAssist extends SerialPortConsumer {
       return;
     }
     const connection = this.disconnected ? 'closed' : 'connected';
-    const truncated = this.buffer.truncated;
     const recording = this.dataRecorder !== undefined;
     const file = this.getSendFileProgress();
     const fileIndex = file?.index ?? -1;
@@ -689,7 +681,6 @@ export class SerialPortAssist extends SerialPortConsumer {
     const changed =
       force ||
       connection !== this.lastConnection ||
-      truncated !== this.lastTruncated ||
       recording !== this.lastRecording ||
       fileIndex !== this.lastFileIndex ||
       seqActive !== this.lastSeqActive;
@@ -697,14 +688,12 @@ export class SerialPortAssist extends SerialPortConsumer {
       return;
     }
     this.lastConnection = connection;
-    this.lastTruncated = truncated;
     this.lastRecording = recording;
     this.lastFileIndex = fileIndex;
     this.lastSeqActive = seqActive;
     const message: StateMessage = {
       type: 'state',
       connection,
-      truncated,
       recording,
       file,
       bridge: {
@@ -723,8 +712,6 @@ export class SerialPortAssist extends SerialPortConsumer {
     if (msg.type === 'ready') {
       // 页（重）加载后重置推送水位：把宿主缓冲现存量整体重发，恢复回看内容。
       this.pushedSeq = 0;
-      const init: InitMessage = { type: 'init', path: this.hostPath };
-      void this.panel?.webview.postMessage(init);
       this.flush();
       this.postState(true);
       return;

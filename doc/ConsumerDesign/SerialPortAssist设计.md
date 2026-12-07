@@ -67,7 +67,7 @@ class SerialPortAssist extends SerialPortConsumer {
 | 成员 | 契约 |
 |---|---|
 | `push(data: Buffer, dir: 'rx' \| 'tx')` | chunk 入缓冲：`{seq, ts, dir, bytes}`；`ts` 为入缓冲时刻 `Date.now()`（ms），seq 单调递增 |
-| 容量上限 5000 条（常量） | 超限丢弃最旧并累计 `truncated`；累计值随 `state` 下发 |
+| 容量上限 5000 条（常量） | 超限丢弃最旧；截断条数由页内自维护并显示 |
 | `drain(sinceSeq)` | 取增量供 100ms 定时批刷（seq 防乱序防丢失） |
 
 显示格式三模式（页内渲染，宿主只发原始字节）。每条缓冲条目渲染为一行，依次为时间戳 `HH:mm:ss.SSS`、方向 `RX` / `TX`、内容；时间戳列可经工具栏开关隐藏（页内会话态，默认显示，断开态保持可用）：
@@ -311,14 +311,13 @@ class SerialPortDataRecorder extends SerialPortConsumer {
 
 | 消息 | 负载 | 时机 |
 |---|---|---|
-| `init` | `{path}` | 页 `ready` 时一次（页重载后同样适用） |
 | `append` | `{entries: [{seq, ts, dir, bytes}]}` | 100ms 批刷 |
-| `state` | `{connection, truncated, recording, file?, bridge: {active}, seq: {active}}` | 状态变化（变更检测后才推送） |
+| `state` | `{connection, recording, file?, bridge: {active}, seq: {active}}` | 状态变化（变更检测后才推送） |
 | `sendError` | `{reason: 'odd-length' \| 'invalid-char'}` | 发送校验失败（宿主侧 HEX 解析失败时下发，页内发送栏展示对应错误提示） |
 
-`file` 为 `{name, total, index, active, paused}`，未装载文件时缺省。`seq.active` 表示顺序发送是否运行中。当前版本宿主虽下发 `init` 与 `state.truncated`，但页脚本未消费（页内截断计数由页端自维护）。
+`file` 为 `{name, total, index, active, paused}`，未装载文件时缺省。`seq.active` 表示顺序发送是否运行中。
 
-- 页 → 宿主：`ready`（页就绪/重载握手，宿主回 `init` + 全量重放）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop` / `seqSend` / `seqStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1），Modbus 模式切换与组帧亦同（§5.6），组帧结果经 `sendHex` 发出；
+- 页 → 宿主：`ready`（页就绪/重载握手，宿主整体重放缓冲现存量）、`sendText` / `sendHex`、`recordStart` / `recordStop`、`bridgeStart` / `bridgeStop`、`slotSend` / `slotIntervalStart` / `slotIntervalStop` / `seqSend` / `seqStop`、`pickSendFile` / `sendFileOnce` / `startFileSend` / `pauseFileSend` / `resumeFileSend` / `stopFileSend`；发送历史、发送槽内容与显示模式切换 / 清屏 / 暂停滚动同为**页内行为不经协议**（§5.1），Modbus 模式切换与组帧亦同（§5.6），组帧结果经 `sendHex` 发出；
 - 断开后（`state.connection` 转入 `closed`）：页内横幅提示「已断开」，并禁用发送区（含 Modbus 组帧栏的输入框与发送按钮）、记录与桥开关、文件选择与三个操作按钮、间隔输入框、全部槽控件与顺序发送控件，槽循环按钮与顺序发送按钮文案复位；面板保留可回看。
 
 ## 9. 树视图双连接入口
