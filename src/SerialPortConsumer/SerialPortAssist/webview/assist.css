@@ -1,24 +1,33 @@
 
-body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); margin: 0; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; padding: 8px; gap: 6px; font-size: var(--vscode-font-size); }
+body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); margin: 0; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; padding: 8px; gap: 8px; font-size: var(--vscode-font-size); }
 #banner { display: none; padding: 6px 10px; border-radius: 6px; background: var(--vscode-inputValidation-errorBackground); color: var(--vscode-inputValidation-errorForeground); }
 #banner.show { display: block; }
 #toolbar { display: flex; gap: 6px; align-items: center; }
-button { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: none; border-radius: 4px; padding: 4px 12px; cursor: pointer; transition: background 0.1s ease, transform 0.05s ease, filter 0.08s ease; }
-button:hover { background: var(--vscode-button-hoverBackground); }
+/* 按钮风格（§5.5）：中性实底 + 6px 圆角呼应三块面板；常态无可见边框（透明边
+   只占位），顶部内高光给一点层次；悬停边框转前景色、底色加深；层级靠字重——
+   主操作加粗 */
+button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: 1px solid transparent; border-radius: 6px; padding: 4px 12px; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); transition: background 0.1s ease, border-color 0.1s ease, transform 0.05s ease, filter 0.08s ease; }
+button:hover { background: var(--vscode-button-secondaryHoverBackground); border-color: var(--vscode-foreground); }
 button:active { transform: translateY(1px); filter: brightness(0.85); }
 button:disabled { opacity: 0.45; cursor: default; transform: none; filter: none; }
+#btnSend, #btnFileOnce, #btnFileLines, #btnFileStop, #btnSeq, .mbSend { font-weight: 600; }
 select, input, textarea { background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border); border-radius: 4px; padding: 3px 6px; box-sizing: border-box; font-family: inherit; }
 select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
 #status.rx { color: var(--vscode-charts-green); }
 #status.offline { color: var(--vscode-errorForeground); }
 #truncatedNotice { color: var(--vscode-descriptionForeground); margin-left: auto; }
-.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
-.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
-#btnPause, #btnClear, #btnRecord, #btnBridge { background: #ffffff; color: #181818; }
-#btnPause:hover, #btnClear:hover, #btnRecord:hover, #btnBridge:hover { background: #dcdcdc; }
-#layout { flex: 1; display: flex; gap: 6px; min-height: 0; }
+.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border-color: transparent; }
+#layout { flex: 1; display: flex; gap: 0; min-height: 0; }
+/* 分界线热区 6px 顶替原 gap（布局宽度零变化）：窄条按钮平时透明，悬停或键盘
+   聚焦才浮现；悬停高亮取三块边框线同色 */
+#splitHandle { flex: none; width: 8px; position: relative; }
+#btnCtrlToggle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 4px; height: 80px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 2px; background: var(--vscode-button-secondaryBackground); opacity: 0; transition: opacity 0.12s ease; }
+#splitHandle:hover #btnCtrlToggle, #splitHandle:focus-within #btnCtrlToggle { opacity: 1; }
+#splitHandle:hover #btnCtrlToggle { background: var(--vscode-panel-border); border-color: var(--vscode-panel-border); }
+#layout.collapsed #ctrlPanel { display: none; }
 #leftCol { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.block { border: 1px solid var(--vscode-panel-border); border-radius: 6px; background: var(--vscode-editor-background); }
+/* 三块圆角区域取侧边栏底色，与编辑器底色形成色差（§5.5）；主题未定义时回退编辑器底色 */
+.block { border: 1px solid var(--vscode-panel-border); border-radius: 6px; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); }
 #data { flex: 1; overflow-y: auto; margin: 0; padding: 6px 10px; font-family: var(--vscode-editor-font-family); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; min-height: 60px; container-type: inline-size; }
 #data .row:hover { background: var(--vscode-list-hoverBackground); }
 .row .ts { color: var(--vscode-descriptionForeground); margin-right: 8px; }
@@ -41,10 +50,18 @@ select:disabled, input:disabled, textarea:disabled { opacity: 0.45; }
   #data.noTs .row.dual { grid-template-columns: auto minmax(0, 1fr); }
   #data.noTs .row.dual .cellText { grid-column: 2; }
 }
-#splitter { flex: none; height: 5px; margin: 2px 0; border-radius: 2px; }
+#splitter { flex: none; height: 4px; margin: 2px 0; border-radius: 2px; }
 #sendbar { flex: none; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 11px 8px; }
-#sendbar button, #sendbar select { box-sizing: border-box; height: 24px; }
-#sendInput { flex: 1 1 160px; min-width: 160px; height: 24px; padding: 3px 6px; resize: none; }
+/* 发送区控件与控制面板按钮同高（29px） */
+#sendbar button, #sendbar select { box-sizing: border-box; height: 29px; }
+#sendInput { flex: 1 1 160px; min-width: 160px; height: 29px; padding: 3px 6px; resize: none; scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
+/* 输入框滚动条：细滑块、无两端箭头按钮；仅在内容溢出（需要换行）时出现 */
+#sendInput::-webkit-scrollbar { width: 8px; }
+#sendInput::-webkit-scrollbar-button { display: none; height: 0; }
+#sendInput::-webkit-scrollbar-track { background: transparent; }
+#sendInput::-webkit-scrollbar-thumb { background: var(--vscode-scrollbarSlider-background); border-radius: 4px; }
+#sendInput::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
+#sendInput::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground); }
 #sendError { color: var(--vscode-errorForeground); }
 #sendError:empty { display: none; }
 #ctrlPanel { flex: none; width: 300px; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow-y: auto; }
@@ -70,15 +87,15 @@ input[type="checkbox"] { accent-color: var(--vscode-button-background); margin: 
 #leftCol.modbus #mbbar { display: block; }
 #mbRows { display: flex; flex-direction: column; gap: 6px; }
 .mbRow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.mbRow input { height: 24px; box-sizing: border-box; }
+.mbRow input { height: 29px; box-sizing: border-box; }
 .mbAddr, .mbCrc { flex: none; width: 5em; }
 .mbFc { flex: none; width: 8em; }
 .mbData { flex: 1 1 160px; min-width: 160px; }
 .mbCrc { color: var(--vscode-descriptionForeground); pointer-events: none; }
 .mbActions { flex: none; display: flex; gap: 6px; }
-#mbbar button { flex: none; box-sizing: border-box; height: 24px; }
+#mbbar button { flex: none; box-sizing: border-box; height: 29px; }
 .mbSend { padding: 0 8px; }
-.mbPlus, .mbDel { width: 24px; padding: 0; line-height: 1; }
+.mbPlus, .mbDel { width: 29px; padding: 0; line-height: 1; }
 .mbPlus.off { visibility: hidden; }
 #mbError { color: var(--vscode-errorForeground); padding: 0 8px 4px; }
 #mbError:empty { display: none; }

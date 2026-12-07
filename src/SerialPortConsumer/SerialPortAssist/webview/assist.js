@@ -12,6 +12,21 @@
   const RENDER_LIMIT = window.__ASSIST__.renderLimit;
   const Modbus = window.AssistModbus;
 
+  // 右侧控制面板收起：初始状态来自宿主持久化记忆（globalState），点击时回写
+  const layoutEl = document.getElementById('layout');
+  const ctrlToggleEl = document.getElementById('btnCtrlToggle');
+  const syncCtrlToggle = (collapsed) => {
+    // 不设 title：悬停不弹提示；仅供读屏的 aria-label 随状态翻转
+    ctrlToggleEl.setAttribute('aria-label', collapsed ? L.expandCtrl : L.collapseCtrl);
+  };
+  if (window.__ASSIST__.ctrlCollapsed === true) { layoutEl.classList.add('collapsed'); }
+  syncCtrlToggle(layoutEl.classList.contains('collapsed'));
+  ctrlToggleEl.addEventListener('click', () => {
+    const collapsed = layoutEl.classList.toggle('collapsed');
+    syncCtrlToggle(collapsed);
+    vscode.postMessage({ type: 'setCtrlCollapsed', collapsed });
+  });
+
   // l10n 文案填充：宿主经 JSON 岛下发（webview 无 l10n 运行时）；data-l 元素启动时填充。
   document.querySelectorAll('[data-l]').forEach(el => {
     el.textContent = L[el.getAttribute('data-l')] || '';

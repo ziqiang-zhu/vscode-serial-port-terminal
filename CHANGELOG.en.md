@@ -2,6 +2,14 @@
 
 > 🇨🇳 [简体中文](CHANGELOG.md)
 
+## [1.7.13]
+
+### Changed
+- Serial Port Assist panel visual pass: the display, input and control areas take the side bar background for contrast, and all gaps are unified at 8px
+- Serial Port Assist buttons use a neutral fill with 6px corners; primary actions are set apart by font weight instead of the accent blue
+- Send-area controls now match the send control panel height, and the input scrollbar is a thin slider without arrow buttons
+- The right-hand send control panel can be collapsed, and the collapsed state is remembered and applied on every open
+
 ## [1.7.12]
 
 ### Fixed

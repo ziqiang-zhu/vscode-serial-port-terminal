@@ -37,7 +37,7 @@ export function activate(context: vscode.ExtensionContext) {
   // 主 Consumer 工厂（串口助手设计 §4）：按连接模式选型——terminal 为缺省主
   // Consumer（终端交互），assist 为纯字节流串口助手（WebviewPanel）。
   const connectionService = new SerialPortConnectionService(hal, detector, context, mode =>
-    mode === 'assist' ? new SerialPortAssist() : new SerialPortTerminal()
+    mode === 'assist' ? new SerialPortAssist(context.globalState) : new SerialPortTerminal()
   );
   connectionServices.push(connectionService);
   const configStore = new SerialPortConfigStore(context.globalState);

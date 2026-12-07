@@ -128,6 +128,13 @@ export class SerialPortAssist extends SerialPortConsumer {
   readonly id = 'serialPortAssist';
   readonly displayName = 'Serial Port Assist';
 
+  // 右侧控制面板收起状态存 globalState：重开面板按记忆值应用（§5.5）
+  private ctrlCollapsed: boolean;
+  constructor(private readonly storage?: vscode.Memento) {
+    super();
+    this.ctrlCollapsed = this.storage?.get<boolean>('assistControlCollapsed', false) === true;
+  }
+
   private panel: vscode.WebviewPanel | undefined;
   private readonly buffer = new SerialPortAssistBuffer();
   private dataRecorder: SerialPortDataRecorder | undefined;
@@ -855,6 +862,12 @@ export class SerialPortAssist extends SerialPortConsumer {
     }
     if (msg.type === 'resumeFileSend') {
       this.resumeFileSend();
+      return;
+    }
+    if (msg.type === 'setCtrlCollapsed') {
+      // 收起状态持久化到 globalState：重开面板按记忆值应用（§5.5）
+      this.ctrlCollapsed = (msg as { collapsed?: unknown }).collapsed === true;
+      void this.storage?.update('assistControlCollapsed', this.ctrlCollapsed);
     }
   }
 
@@ -950,9 +963,11 @@ export class SerialPortAssist extends SerialPortConsumer {
       mbErrFunctionCode: vscode.l10n.t('Function code is required and must be 01–7F.'),
       mbErrDataOdd: vscode.l10n.t('Data must contain an even number of hex characters.'),
       mbErrDataLong: vscode.l10n.t('Data must not exceed 252 bytes.'),
+      collapseCtrl: vscode.l10n.t('Collapse send control'),
+      expandCtrl: vscode.l10n.t('Expand send control'),
     };
     const read = (name: string) => fs.readFileSync(path.join(__dirname, 'webview', name), 'utf8');
-    const payload = JSON.stringify({ L, renderLimit: ASSIST_BUFFER_LIMIT });
+    const payload = JSON.stringify({ L, renderLimit: ASSIST_BUFFER_LIMIT, ctrlCollapsed: this.ctrlCollapsed });
     return `<!DOCTYPE html>
 <html>
 <head>

@@ -153,5 +153,7 @@
   "Function code is required and must be 01–7F.": "Function code is required and must be 01–7F.",
   "Data must contain an even number of hex characters.": "Data must contain an even number of hex characters.",
   "Failed to read file: {0}": "Failed to read file: {0}",
-  "Data must not exceed 252 bytes.": "Data must not exceed 252 bytes."
+  "Data must not exceed 252 bytes.": "Data must not exceed 252 bytes.",
+  "Collapse send control": "Collapse send control",
+  "Expand send control": "Expand send control"
 }

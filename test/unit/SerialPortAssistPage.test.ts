@@ -43,6 +43,7 @@ const EXPECTED_PAGE_MESSAGES = [
   'pauseFileSend',
   'resumeFileSend',
   'updateFileSendInterval',
+  'setCtrlCollapsed',
 ];
 
 describe('串口助手页脚本（语法守卫）', () => {
@@ -93,5 +94,25 @@ describe('串口助手页脚本（语法守卫）', () => {
     for (const key of keys) {
       assert.ok(lKeys.includes(key), `data-l "${key}" has no matching L table entry`);
     }
+  });
+
+  it('#4 buildHtml injects the remembered control-panel collapse state', () => {
+    // 收起状态存 globalState：面板打开时按记忆值注入 JSON 岛（§5.5）
+    const { SerialPortAssist } = require(path.join(
+      repoRoot, 'out-test', 'src', 'SerialPortConsumer', 'SerialPortAssist', 'SerialPortAssist.js'
+    )) as typeof import('../../src/SerialPortConsumer/SerialPortAssist/SerialPortAssist');
+    const makeStorage = (value: boolean | undefined) => ({
+      get: (key: string, fallback?: unknown) => (key === 'assistControlCollapsed' ? value : fallback),
+      update: async () => undefined,
+    });
+    // buildHtml 为私有实现，守卫直取页面产物（与 harness 生成器同一入口）
+    const htmlOf = (assist: unknown): string =>
+      (assist as { buildHtml(): string }).buildHtml();
+    const collapsed = htmlOf(new SerialPortAssist(makeStorage(true) as never));
+    assert.match(collapsed, /"ctrlCollapsed":true/);
+    const expanded = htmlOf(new SerialPortAssist(makeStorage(undefined) as never));
+    assert.match(expanded, /"ctrlCollapsed":false/);
+    const bare = htmlOf(new SerialPortAssist());
+    assert.match(bare, /"ctrlCollapsed":false/);
   });
 });
